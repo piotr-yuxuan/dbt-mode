@@ -256,6 +256,82 @@ lsp."
              (exec-path (cons (file-name-directory dbt-lsp-test-dbt) exec-path)))
          (dbt-lsp-test-with-server ,root ,answers ,@body)))))
 
+(defun dbt-lsp-test-initialization-options ()
+  "Return the initializationOptions of each initialize that the scripted server received, in order.
+An initialize without them gives :none."
+  (mapcar (lambda (message)
+            (let ((params (plist-get message :params)))
+              (if (plist-member params :initializationOptions) (plist-get params :initializationOptions) :none)))
+          (seq-filter (lambda (message) (equal (plist-get message :method) "initialize")) (dbt-lsp-test-received))))
+
+(ert-deftest dbt-lsp-sends-dbt-lsp-plus-its-modes ()
+  "dbt-mode sends dbt-lsp-plus the modes that its options set, in initialize, and only what they set.
+Each mode goes by its name, under its method's full name, the first
+entry of a method counting, as in an alist; with no option set, with
+`dbt-lsp-proxy' off, or with no dbt-lsp-plus to run, none go.  The fake
+dbt-lsp-plus passes initialize on as it came, so the scripted server
+logs what dbt-mode sent."
+  (let ((proxy (cons (file-name-directory dbt-lsp-test-dbt) exec-path)))
+    (dolist (case `((nil nil t ,proxy :none)
+                    (nil dbt t ,proxy (:dbtLspPlus (:defaultMode "dbt")))
+                    ((("textDocument/hover" . ours)) nil nil ,proxy :none)
+                    ((("textDocument/hover" . ours)) merge t ,(list exec-directory) :none)))
+      (let ((dbt-lsp-proxy-modes (nth 0 case))
+            (dbt-lsp-proxy-default-mode (nth 1 case))
+            (dbt-lsp-proxy (nth 2 case))
+            (exec-path (nth 3 case)))
+        (dbt-lsp-test-with-server root nil
+          (should (equal (dbt-lsp-test-initialization-options) (list (nth 4 case)))))))
+    (let ((dbt-lsp-proxy-modes '(("textDocument/definition" . ours) ("textDocument/hover" . dbt)
+                                 ("textDocument/definition" . merge)))
+          (dbt-lsp-proxy-default-mode 'merge)
+          (dbt-lsp-proxy t)
+          (exec-path proxy))
+      (dbt-lsp-test-with-server root nil
+        (let* ((settings (plist-get (car (dbt-lsp-test-initialization-options)) :dbtLspPlus))
+               (modes (plist-get settings :modes)))
+          (should (equal (plist-get settings :defaultMode) "merge"))
+          (should (= (length modes) 4))
+          (should (equal (plist-get modes :textDocument/definition) "ours"))
+          (should (equal (plist-get modes :textDocument/hover) "dbt")))))))
+
+(ert-deftest dbt-lsp-sends-the-modes-of-each-start ()
+  "A change of the modes reaches dbt-lsp-plus when the server next starts: M-x lsp-workspace-restart sends them."
+  (let ((dbt-lsp-proxy-modes '(("textDocument/hover" . ours)))
+        (dbt-lsp-proxy t)
+        (exec-path (cons (file-name-directory dbt-lsp-test-dbt) exec-path)))
+    (dbt-lsp-test-with-server root nil
+      (setq dbt-lsp-proxy-modes '(("textDocument/hover" . merge)))
+      (save-window-excursion
+        (switch-to-buffer (current-buffer))
+        (execute-kbd-macro (kbd "M-x lsp-workspace-restart RET")))
+      (dbt-test-wait (lambda () (= 2 (length (dbt-lsp-test-initialization-options)))))
+      (should (equal (mapcar (lambda (options) (plist-get (plist-get (plist-get options :dbtLspPlus) :modes)
+                                                          :textDocument/hover))
+                             (dbt-lsp-test-initialization-options))
+                     '("ours" "merge"))))))
+
+(ert-deftest dbt-lsp-runs-dbt-lsp-plus-alone-when-asked ()
+  "With `dbt-lsp-proxy-alone', dbt-lsp-plus runs alone, though the dbt runs dbt lsp: dbt lsp's commands are not the server's.
+dbt-mode starts it with --backend never before `--', and dbt lsp's
+arguments after it, for the proxy's own dbt.  With `dbt-lsp-proxy' off,
+or with no dbt-lsp-plus to run, the option does nothing."
+  (let ((dbt-lsp-proxy-alone t)
+        (dbt-lsp-arguments '("--profiles-dir" "/profiles")))
+    (let ((dbt-lsp-proxy t)
+          (exec-path (cons (file-name-directory dbt-lsp-test-dbt) exec-path)))
+      (dbt-lsp-test-with-server root nil
+        (should-not (dbt-lsp-command-p "dbt.listNodes"))
+        (let ((argv (append (plist-get (car (dbt-lsp-test-received)) :argv) nil)))
+          (should-not (member "--backend" argv))
+          (should (equal (last argv 2) '("--profiles-dir" "/profiles"))))))
+    (dolist (case `((nil ,(cons (file-name-directory dbt-lsp-test-dbt) exec-path)) (t ,(list exec-directory))))
+      (let ((dbt-lsp-proxy (nth 0 case))
+            (exec-path (nth 1 case)))
+        (dbt-lsp-test-with-server root nil
+          (should (dbt-lsp-command-p "dbt.listNodes"))
+          (should-not (member "--backend" (append (plist-get (car (dbt-lsp-test-received)) :argv) nil))))))))
+
 (ert-deftest dbt-lsp-starts-nothing-with-a-dbt-without-a-server ()
   "With a dbt that runs no dbt lsp, the hook starts nothing, which lsp-mode would warn about, and M-x dbt-lsp says why.
 That is dbt-oss without dbt-lsp-plus, or with `dbt-lsp-proxy' on but no
