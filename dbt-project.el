@@ -202,21 +202,26 @@ integration_tests of a package, is a project of its own."
 The plist has :column, the column of the key or the value, which follows
 the \"- \" of a list item, :key, nil for an item that is a scalar,
 :item, non-nil when the line starts a list item, :value, unquoted and
-nil when empty, and :raw, the value as written, empty when there is
-none.  A comment after the value is dropped.  Of an item
-written as a flow mapping, such as \"- {name: x}\", the key is its `name'.
-A blank line or a comment gives nil."
+nil when empty, :raw, the value as written, empty when there is none,
+and :value-column, the column where the value starts, after its opening
+quote.  A comment after the value is dropped.  Of an item written as a
+flow mapping, such as \"- {name: x}\", the key is its `name'.  A key may
+hold dots, as the generic test of a package does.  A blank line or a
+comment gives nil."
+  ;; Group 5, empty, follows the value's opening quote, if any.
   (when (seq-find (lambda (regexp) (string-match regexp line))
-                  '("\\`\\(?1: *\\(?4:- +\\)\\){\\(?:[^}]*,\\)? *\\(?2:name\\): *\\(?3:[^,}]*?\\) *[,}]"
-                    "\\`\\(?1: *\\(?4:- +\\)?\\)\\(?2:[A-Za-z_][A-Za-z0-9_-]*\\): *\\(?3:.*?\\) *\\(?:#.*\\)?\\'"
-                    "\\`\\(?1: *\\(?4:- +\\)\\)\\(?3:.*?\\) *\\(?:#.*\\)?\\'"))
-    (let ((raw (match-string 3 line)))
+                  '("\\`\\(?1: *\\(?4:- +\\)\\){\\(?:[^}]*,\\)? *\\(?2:name\\): *\\(?3:['\"]?\\(?5:\\)[^,}]*?\\) *[,}]"
+                    "\\`\\(?1: *\\(?4:- +\\)?\\)\\(?2:[A-Za-z_][A-Za-z0-9_.-]*\\): *\\(?3:['\"]?\\(?5:\\).*?\\) *\\(?:#.*\\)?\\'"
+                    "\\`\\(?1: *\\(?4:- +\\)\\)\\(?3:['\"]?\\(?5:\\).*?\\) *\\(?:#.*\\)?\\'"))
+    (let ((raw (match-string 3 line))
+          (value-column (match-beginning 5)))
       (list :column (match-end 1)
             :key (match-string 2 line)
             :item (and (match-beginning 4) t)
             ;; Unquoting matches again: read the rest first.
             :value (dbt-project-yaml-unquote raw)
-            :raw raw))))
+            :raw raw
+            :value-column value-column))))
 
 (defun dbt-project-yaml-scan (text)
   "Return the keys and list items of TEXT, a YAML document, in order.
@@ -294,6 +299,39 @@ in any order, give the other properties."
             (plist-put entry :line (plist-get line :line))))))
     (seq-filter (lambda (entry) (plist-get entry :name)) (nreverse entries))))
 
+(defun dbt-project-yaml-targets (text)
+  "Return the generic tests and the models of unit tests that TEXT names.
+TEXT is the contents of a dbt properties file.  Each is a plist (:line
+LINE :column COLUMN :kind KIND :written WRITTEN), LINE from 1, WRITTEN
+the name as written, without quotes, and COLUMN where it starts.  A
+generic test, of KIND `test', is an item of a list of `data_tests' or
+`tests' below the top level: a scalar, or the key of a mapping, but
+`name', or else the `test_name' of the item; WRITTEN may give its
+package before a dot.  A unit test's model, of KIND `ref', is the
+`model' of an item of the top-level `unit_tests', a model of the file's
+package.  A name is neither empty nor a flow collection.  As TEXT is
+read line by line, an item whose first key is neither `name' nor
+`test_name' and that has a `test_name' names two tests, where dbt reads
+the second; a flow sequence, such as [unique, not_null], names none."
+  (let (targets)
+    (dolist (line (dbt-project-yaml-scan text) (nreverse targets))
+      (let ((path (plist-get line :path))
+            (key (plist-get line :key))
+            (value (plist-get line :value))
+            (value-column (plist-get line :value-column)))
+        (when-let* ((found
+                     ;; PATH lists the keys that hold the line, innermost first.
+                     (cond ((equal (cons key path) '("model" "unit_tests"))
+                            (list 'ref value-column value))
+                           ((not (string-match-p "\\`\\(?:data_\\)?tests/" (string-join path "/"))) nil)
+                           ((equal key "test_name") (list 'test value-column value))
+                           ((and (plist-get line :item) (not (equal key "name")))
+                            (if key (list 'test (plist-get line :column) key) (list 'test value-column value)))))
+                    ;; `concat' makes an empty value empty text.
+                    ((string-match-p "\\`[^[{]" (concat (nth 2 found)))))
+          (push (list :line (plist-get line :line) :column (nth 1 found) :kind (car found) :written (nth 2 found))
+                targets))))))
+
 (defconst dbt-project-config-keys
   '(("name" :name nil) ("profile" :profile nil) ("target-path" :target-path "target")
     ("packages-install-path" :packages-install-path "dbt_packages")
@@ -364,17 +402,30 @@ QUALIFIER is `required' when the call gives a package or a source before
 the name, `optional' when it may, and nil when it does not.  Without
 TYPING, the regexp matches a complete call: group 1 the name, group 2
 the qualifier, and for a `ref', group 3 the version that its argument v
-or version gives.  With TYPING, it matches a call being typed, up to the
-point where `looking-back' tries it: group 1 the part of the name typed,
-possibly empty, group 2 the qualifier."
-  (concat "\\_<" (symbol-name kind) "[ \t\n]*([ \t\n]*['\"]"
-          (pcase qualifier
-            ('required "\\(?2:[^'\"\n]+\\)['\"][ \t\n]*,[ \t\n]*['\"]")
-            ('optional "\\(?:\\(?2:[^'\"\n]+\\)['\"][ \t\n]*,[ \t\n]*['\"]\\)?"))
-          (if typing "\\(?1:[A-Za-z0-9_]*\\)" "\\(?1:[^'\"\n]+\\)['\"]")
-          (and (eq kind 'ref) (not typing)
-               (concat "\\(?:[ \t\n]*,[ \t\n]*\\(?:v\\|version\\)[ \t\n]*=[ \t\n]*['\"]?"
-                       "\\(?3:[^'\")\n \t,]+\\)\\)?"))))
+or version gives; its arguments are quoted as dbt's Jinja quotes them, or
+with doubled single quotes, as a single-quoted YAML scalar writes them.
+With TYPING, it matches a call being typed, up to the point where
+`looking-back' tries it: group 1 the part of the name typed, possibly
+empty, group 2 the qualifier."
+  (concat "\\_<" (symbol-name kind) "[ \t\n]*([ \t\n]*\\(?:"
+          (mapconcat
+           (lambda (quoting)
+             (let ((quote (car quoting))
+                   (name (cdr quoting)))
+               (concat quote
+                       (pcase qualifier
+                         ('required (concat "\\(?2:" name "\\)" quote "[ \t\n]*,[ \t\n]*" quote))
+                         ('optional (concat "\\(?:\\(?2:" name "\\)" quote "[ \t\n]*,[ \t\n]*" quote "\\)?")))
+                       (if typing "\\(?1:[A-Za-z0-9_]*\\)" (concat "\\(?1:" name "\\)" quote))
+                       (and (eq kind 'ref) (not typing)
+                            (concat "\\(?:[ \t\n]*,[ \t\n]*\\(?:v\\|version\\)[ \t\n]*=[ \t\n]*\\(?:" quote "\\)?"
+                                    "\\(?3:[^'\")\n \t,]+\\)\\)?")))))
+           ;; Each quote and what it may quote.  A single-quoted YAML
+           ;; scalar doubles the quotes of a call, and no `)' is in the
+           ;; name it quotes so: doc('') ... '' names nothing.
+           (if typing '(("['\"]" . "[^'\"\n]+")) '(("['\"]" . "[^'\"\n]+") ("''" . "[^'\"\n)]+")))
+           "\\|")
+          "\\)"))
 
 (defconst dbt-project-call-regexps
   `((ref . ,(dbt-project-call-regexp 'ref 'optional))
@@ -791,14 +842,17 @@ namesake have versions of their own."
 (defun dbt-project-resolve (root target &optional caller)
   "Return the entities of ROOT that define TARGET, best first.
 TARGET is a plist (:kind KIND :qualifier QUALIFIER :name NAME :version
-VERSION).  KIND is `ref', `source', `doc', `macro' or `analysis', which
-no call names.  QUALIFIER is the package of a `ref', a `doc', a macro
-or an analysis, or the source of a table, and nil for a source itself.
+VERSION).  KIND is `ref', `source', `doc', `macro', `analysis', which
+no call names, or `test', a generic test that YAML names.  QUALIFIER is
+the package of a `ref', a `doc', a macro, an analysis or a test, or the
+source of a table, and nil for a source itself.
 VERSION is that of a `ref', nil for the latest.  CALLER is the package
 of the calling file, which a `ref' or a `source' looks in as
 `dbt-project-lookup-rank' says; a `doc' looks in the project first,
 whatever the flag that it reads, then in the packages by the order of
-their names, as dbt 2.0.11 does whatever packages.yml lists first."
+their names, as dbt 2.0.11 does whatever packages.yml lists first.  A
+test with no package is CALLER's, else the project's, as dbt 2 runs it:
+never another package's."
   (let ((qualifier (plist-get target :qualifier))
         (name (plist-get target :name)))
     (pcase (plist-get target :kind)
@@ -816,7 +870,9 @@ their names, as dbt 2.0.11 does whatever packages.yml lists first."
                            #'string<
                            (dbt-project-entities root '(doc) name qualifier))))
       ('analysis (dbt-project-entities root '(analysis) name qualifier))
-      ('macro (dbt-project-entities root '(macro test) name qualifier)))))
+      ('macro (dbt-project-entities root '(macro test) name qualifier))
+      ('test (seq-some (lambda (package) (dbt-project-entities root '(test) name package))
+                       (if qualifier (list qualifier) (delq nil (list caller (dbt-project-name root)))))))))
 
 ;;;; The lineage that needs no server
 

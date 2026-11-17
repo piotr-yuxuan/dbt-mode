@@ -23,22 +23,60 @@
     (should (equal (car (read-from-string (buffer-string))) '(50 (dbt-preview-limit custom-variable))))))
 
 (ert-deftest dbt-project-yaml-line-reads-keys ()
-  "A key's column follows the dash of a list item; quotes and comments go from its value, but for its raw value."
+  "A key's column follows the dash of a list item; quotes and comments go from its value, but for its raw value.
+The value's column is where it starts, after its opening quote.  A key
+may hold dots, as a generic test of a package does."
   (should (equal (dbt-project-yaml-line "  - name: \"events\"  # a comment")
-                 '(:column 4 :key "name" :item t :value "events" :raw "\"events\"")))
-  (should (equal (dbt-project-yaml-line "version: 2") '(:column 0 :key "version" :item nil :value "2" :raw "2")))
-  (should (equal (dbt-project-yaml-line "    tables:") '(:column 4 :key "tables" :item nil :value nil :raw "")))
+                 '(:column 4 :key "name" :item t :value "events" :raw "\"events\"" :value-column 11)))
+  (should (equal (dbt-project-yaml-line "version: 2")
+                 '(:column 0 :key "version" :item nil :value "2" :raw "2" :value-column 9)))
+  (should (equal (dbt-project-yaml-line "    tables:")
+                 '(:column 4 :key "tables" :item nil :value nil :raw "" :value-column 11)))
   (should (equal (dbt-project-yaml-line "- models  # sql models")
-                 '(:column 2 :key nil :item t :value "models" :raw "models")))
+                 '(:column 2 :key nil :item t :value "models" :raw "models" :value-column 2)))
+  (should (equal (dbt-project-yaml-line "          - shop_utils.is_even:")
+                 '(:column 12 :key "shop_utils.is_even" :item t :value nil :raw "" :value-column 31)))
   (should-not (dbt-project-yaml-line "# models:"))
   (should-not (dbt-project-yaml-line "   ")))
 
 (ert-deftest dbt-project-yaml-line-reads-the-name-of-a-flow-mapping ()
   "An item written as a flow mapping gives its name, wherever it stands."
   (should (equal (dbt-project-yaml-line "      - {name: accounts}")
-                 '(:column 8 :key "name" :item t :value "accounts" :raw "accounts")))
+                 '(:column 8 :key "name" :item t :value "accounts" :raw "accounts" :value-column 15)))
   (should (equal (dbt-project-yaml-line "      - {identifier: tbl_contacts, name: 'contacts'}")
-                 '(:column 8 :key "name" :item t :value "contacts" :raw "'contacts'"))))
+                 '(:column 8 :key "name" :item t :value "contacts" :raw "'contacts'" :value-column 42))))
+
+(ert-deftest dbt-project-yaml-targets-read-generic-tests-and-unit-test-models ()
+  "The generic tests of a properties file, and the models of its unit tests, each where its text starts.
+A test is an item of a list of data_tests or tests below the top level:
+a scalar, or the key of a mapping that is not `name', or else its
+`test_name'.  A unit test's model is the `model' of an item of the
+top-level unit_tests; its name may hold a dot.  Neither a flow sequence,
+a flow item, an empty item or model, a `model' elsewhere, a tag, nor a
+top-level list of singular tests holds one.  Read line by line, an item
+whose first key is neither `name' nor `test_name' names a test too."
+  (should (equal (dbt-project-yaml-targets
+                  (concat "models:\n  - name: orders\n    columns:\n      - name: id\n        data_tests:\n"
+                          "          - unique\n          - 'shop_utils.is_even'\n"
+                          "          - relationships:\n              arguments:\n                to: ref('x')\n"
+                          "          - name: named\n            test_name: is_even\n"
+                          "        tests: [not_null]\n"
+                          "    config:\n      model: orders\n    tags:\n      - is_even\n"
+                          "data_tests:\n  - name: assert_positive\n"
+                          "unit_tests:\n  - name: u\n    model: \"orders\"\n"))
+                 '((:line 6 :column 12 :kind test :written "unique")
+                   (:line 7 :column 13 :kind test :written "shop_utils.is_even")
+                   (:line 8 :column 12 :kind test :written "relationships")
+                   (:line 12 :column 23 :kind test :written "is_even")
+                   (:line 22 :column 12 :kind ref :written "orders"))))
+  (should (equal (dbt-project-yaml-targets
+                  (concat "models:\n  - name: orders\n    data_tests:\n      - \n      - {unique: {x: 1}}\n"
+                          "      - [a]\n      - config: {severity: warn}\n        test_name: is_even\n"
+                          "data_tests:\n  - unique\n  - description: x\n"
+                          "unit_tests:\n  - name: u\n    model:\n  - name: v\n    model: a.b\n"))
+                 '((:line 7 :column 8 :kind test :written "config")
+                   (:line 8 :column 19 :kind test :written "is_even")
+                   (:line 16 :column 11 :kind ref :written "a.b")))))
 
 (ert-deftest dbt-project-yaml-entries-keep-sections-and-tables ()
   "Entries are the items of a section and the tables of a source, with lines."

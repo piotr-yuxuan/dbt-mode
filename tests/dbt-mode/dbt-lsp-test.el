@@ -973,6 +973,48 @@ description.  M-? asks for the declaration too, unless
       (dbt-lsp-test-xref "M-?"))
     (should (equal (dbt-lsp-test-declarations) '(t :false)))))
 
+(defun dbt-lsp-test-leaves-tests-and-models (root)
+  "Press M-. on the generic tests and unit test models of ROOT, and check that each asked dbt-lsp-plus.
+ROOT has the YAML of `dbt-test-write-generic-tests'; point is at the
+start of each line, and each request at the start of the name, after
+its package and dot.  A doc in a single-quoted scalar, which dbt-lsp-plus
+answers at yaml too, is asked at its name."
+  (dbt-test-write-generic-tests root)
+  (dbt-project-forget root)
+  (let (expected)
+    (pcase-dolist (`(,file ,text ,offset)
+                   '(("models/marts/_marts.yml" "- is_even\n" 2)
+                     ("models/marts/_marts.yml" "- shop_utils.is_even\n" 13)
+                     ("models/marts/_marts.yml" "test_name: shop_utils.is_even" 22)
+                     ("models/marts/_marts.yml" "- shop_utils.is_even:" 13)
+                     ("models/marts/_marts.yml" "model: orders\n    given" 7)
+                     ("dbt_packages/shop_utils/models/_utils.yml" "- root_only" 2)
+                     ("dbt_packages/shop_utils/models/_utils.yml" "model: stg_orders" 7)))
+      (with-current-buffer (dbt-test-visit root file)
+        (dbt-properties-mode-maybe)
+        (dbt-test-goto text)
+        (forward-line 0)
+        (should (equal (dbt-lsp-test-xref "M-.") '("dbt_packages/shop_utils/macros/is_even.sql")))
+        (push (dbt-lsp-test-position root file text offset) expected)))
+    ;; A doc in a single-quoted scalar, point on the call.
+    (with-current-buffer (dbt-test-visit root "models/marts/_marts.yml")
+      (dbt-test-goto "doc(''order_status")
+      (dbt-lsp-test-xref "M-.")
+      (push (dbt-lsp-test-position root "models/marts/_marts.yml" "order_status") expected))
+    (should (equal (dbt-lsp-test-requests "textDocument/definition") (nreverse expected)))))
+
+(ert-deftest dbt-lsp-leaves-generic-tests-and-unit-test-models-to-the-proxy ()
+  "With dbt-lsp-plus, in front of dbt lsp or alone, M-. on a generic test or a unit test's model in YAML is its own.
+Both list test and ref at yaml; a unit test's model is a ref."
+  (let ((answers (lambda (root)
+                   `(("textDocument/definition"
+                      . (:uri ,(lsp--path-to-uri (expand-file-name "dbt_packages/shop_utils/macros/is_even.sql" root))
+                              :range (:start (:line 0 :character 0) :end (:line 0 :character 0))))))))
+    (dbt-lsp-test-with-server root `(("$experimental" . (:dbtLspPlus ,dbt-lsp-test-flag)) ,@(funcall answers root))
+      (dbt-lsp-test-leaves-tests-and-models root))
+    (dbt-lsp-test-alone root (funcall answers root)
+      (dbt-lsp-test-leaves-tests-and-models root))))
+
 (ert-deftest dbt-lsp-reads-version-2-of-the-proxy-s-flag-only ()
   "A flag of dbt-lsp-plus at another version, or of another shape, claims nothing: M-. stays dbt-mode's.
 That is version 1, which named no places, a version 3, a flag without

@@ -28,7 +28,8 @@ With dbt-lsp-plus (`dbt-lsp-proxy`), `M-.` and `M-?` go to it on the
 targets that it says it answers, by kind and by type of file, in version
 2 of its flag `experimental.dbtLspPlus`; dbt-mode answers the rest. In
 front of `dbt lsp`, that is `M-.` on a source, and in YAML on a `ref`, a
-`doc` and the `name` of an entry, and `M-?` on a source; alone, also
+`doc`, the `name` of an entry, a generic test's name and a unit test's
+`model:`, and `M-?` on a source; alone, also
 `M-.` and `M-?` on a `ref` and a macro call, in SQL and in YAML. dbt-mode
 asks it from YAML files too, which lsp-mode does not serve: the proxy
 then reads the saved file, so a YAML buffer with unsaved changes stays

@@ -605,7 +605,8 @@ A package's model without an entry of its own has none to visit."
                     (:kind ref :qualifier "pkg" :name "orders" :version "2")
                     (:kind source :qualifier "raw" :name "orders" :version nil)
                     (:kind macro :qualifier nil :name "m" :version nil)
-                    (:kind analysis :qualifier nil :name "counts" :version nil)))
+                    (:kind analysis :qualifier nil :name "counts" :version nil)
+                    (:kind test :qualifier "shop_utils" :name "is_even" :version nil)))
     (should (equal (dbt-mode-parse-identifier (dbt-mode-identifier target)) target)))
   (should-error (dbt-mode-parse-identifier "model:orders") :type 'user-error))
 
@@ -620,6 +621,7 @@ own; a snapshot block's line is of no kind of the proxy's."
                   ((:kind source :qualifier "raw" :name "orders") "source")
                   ((:kind doc :name "order_status") "doc")
                   ((:kind macro :qualifier "shop_utils" :name "is_positive") "macro")
+                  ((:kind test :qualifier "shop_utils" :name "is_even") "test")
                   ((:kind source :name "raw" :entity source) "source")
                   ((:kind source :qualifier "raw" :name "orders" :entity table) "source")
                   ((:kind ref :qualifier "shop" :name "orders" :entity properties) "entry")
@@ -695,6 +697,85 @@ that ends in the minibuffer returns its text, whatever it matches."
     (dbt-test-goto "order_counts")
     (should (equal (dbt-test-xref-files (xref-backend-definitions 'dbt (xref-backend-identifier-at-point 'dbt)) root)
                    '(("analyses/order_counts.sql" . 1))))))
+
+(ert-deftest dbt-mode-finds-generic-tests-and-unit-test-models-as-dbt-does ()
+  "M-. on a generic test's name goes to the test that dbt runs; on a unit test's model, to its package's model.
+dbt 2 runs, for an unqualified name, the test of the file's package,
+else the root's, never another package's, and for a qualified name its
+package's; a unit test's model is its own package's, a unit test whose
+package lacks it is dropped (plan 016's probe, on both builds).  A doc
+or a versioned ref in a single-quoted scalar, which doubles its quotes,
+is read too.  Point may be anywhere on the line of a test or a model."
+  (dbt-test-with-project root
+    (dbt-test-write-generic-tests root)
+    (save-window-excursion
+      (pcase-dolist (`(,file ,text ,offset ,visited)
+                     '(("models/marts/_marts.yml" "- is_even\n" 0 "macros/is_even_root.sql")
+                       ("models/marts/_marts.yml" "- shop_utils.is_even\n" 20
+                        "dbt_packages/shop_utils/macros/is_even.sql")
+                       ("models/marts/_marts.yml" "test_name: shop_utils" 0 "dbt_packages/shop_utils/macros/is_even.sql")
+                       ("models/marts/_marts.yml" "shop_utils.is_even:" 13 "dbt_packages/shop_utils/macros/is_even.sql")
+                       ("dbt_packages/shop_utils/models/_utils.yml" "- is_even\n" 4
+                        "dbt_packages/shop_utils/macros/is_even.sql")
+                       ("dbt_packages/shop_utils/models/_utils.yml" "test_name: is_even" 11
+                        "dbt_packages/shop_utils/macros/is_even.sql")
+                       ("dbt_packages/shop_utils/models/_utils.yml" "- is_even:" 0
+                        "dbt_packages/shop_utils/macros/is_even.sql")
+                       ("dbt_packages/shop_utils/models/_utils.yml" "- root_only" 2 "macros/root_only.sql")
+                       ("models/marts/_marts.yml" "model: orders\n    given" 7 "models/marts/orders.sql")
+                       ("models/marts/_marts.yml" "model: a.b" 9 "models/marts/a.b.sql")
+                       ("dbt_packages/shop_utils/models/_utils.yml" "model: stg_orders" 9
+                        "dbt_packages/shop_utils/models/stg_orders.sql")
+                       ("models/marts/_marts.yml" "order_status" 0 "models/docs.md")
+                       ("models/marts/_marts.yml" "ref(''dim''" 0 "models/marts/dim_v1.sql")))
+        (switch-to-buffer (dbt-test-visit root file))
+        (dbt-properties-mode-maybe)
+        (dbt-test-goto text offset)
+        (execute-kbd-macro (kbd "M-."))
+        (should (equal (file-relative-name buffer-file-name root) visited)))
+      (pcase-dolist (`(,file ,text ,message)
+                     '(("models/staging/_staging.yml" "- unique" "No definitions found for: test:unique")
+                       ("dbt_packages/shop_utils/models/_utils.yml" "model: customers"
+                        "No customers in package shop_utils, only in shop")))
+        (switch-to-buffer (dbt-test-visit root file))
+        (dbt-properties-mode-maybe)
+        (dbt-test-goto text)
+        (should (equal (cadr (should-error (execute-kbd-macro (kbd "M-.")) :type 'user-error)) message)))
+      (switch-to-buffer (dbt-test-visit root "models/staging/_staging.yml"))
+      (dbt-test-goto "order_status")
+      (execute-kbd-macro (kbd "M-?"))
+      (should (equal (buffer-name) "*xref*"))
+      (should (string-search "_marts.yml" (buffer-string)))
+      ;; Only shop_utils and other_pkg define is_even now: dbt's parse
+      ;; fails on the root's.
+      (delete-file (expand-file-name "macros/is_even_root.sql" root))
+      (dbt-project-forget root)
+      (switch-to-buffer (dbt-test-visit root "models/marts/_marts.yml"))
+      (dbt-test-goto "- is_even\n")
+      (should (equal (cadr (should-error (execute-kbd-macro (kbd "M-.")) :type 'user-error))
+                     "No definitions found for: test:is_even")))))
+
+(ert-deftest dbt-mode-reads-no-target-where-dbt-reads-no-test-or-model ()
+  "No target where dbt reads no generic test nor a unit test's model, nor in a doc with an empty argument.
+That is a tag, a `model' under a model's config, a singular test's
+entry, an item of a flow sequence of tests, which dbt-mode does not
+read, and doc('') before a quoted string or doubled quotes, outside
+Jinja, where a macro call would be read."
+  (dbt-test-with-project root
+    (dbt-test-write-generic-tests root)
+    (write-region "select doc('') as a, 'b' as c\nselect doc('') as a, '' as c\n" nil (expand-file-name "models/marts/empty_doc.sql" root))
+    (dbt-test-visit root "models/marts/_marts.yml")
+    (dbt-properties-mode-maybe)
+    (dbt-test-goto "- shop_utils.is_even\n")
+    (should (equal (xref-backend-identifier-at-point 'dbt) "test:shop_utils/is_even"))
+    (dolist (case '(("tags:\n      - is_even" 14) ("config:\n      model: orders" 16)
+                    ("- name: assert_positive_amount" 4) ("[unique, not_null]" 1)))
+      (apply #'dbt-test-goto case)
+      (should-not (xref-backend-identifier-at-point 'dbt)))
+    (dbt-test-visit root "models/marts/empty_doc.sql")
+    (dolist (text '("doc('') as a, 'b'" "doc('') as a, ''"))
+      (dbt-test-goto text)
+      (should-not (xref-backend-identifier-at-point 'dbt)))))
 
 (ert-deftest dbt-mode-xref-finds-references ()
   "M-? lists the calls of a model, and its YAML entry; the calls of a macro, not its definition.
