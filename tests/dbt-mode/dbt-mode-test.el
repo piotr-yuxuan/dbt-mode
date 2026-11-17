@@ -758,11 +758,11 @@ is read too.  Point may be anywhere on the line of a test or a model."
   "No target where dbt reads no generic test nor a unit test's model, nor in a doc with an empty argument.
 That is a tag, a `model' under a model's config, a singular test's
 entry, an item of a flow sequence of tests, which dbt-mode does not
-read, and doc('') before a quoted string, outside Jinja, where a macro
-call would be read."
+read, and doc('') before a quoted string or doubled quotes, outside
+Jinja, where a macro call would be read."
   (dbt-test-with-project root
     (dbt-test-write-generic-tests root)
-    (write-region "select doc('') as a, 'b' as c\n" nil (expand-file-name "models/marts/empty_doc.sql" root))
+    (write-region "select doc('') as a, 'b' as c\nselect doc('') as a, '' as c\n" nil (expand-file-name "models/marts/empty_doc.sql" root))
     (dbt-test-visit root "models/marts/_marts.yml")
     (dbt-properties-mode-maybe)
     (dbt-test-goto "- shop_utils.is_even\n")
@@ -772,8 +772,9 @@ call would be read."
       (apply #'dbt-test-goto case)
       (should-not (xref-backend-identifier-at-point 'dbt)))
     (dbt-test-visit root "models/marts/empty_doc.sql")
-    (dbt-test-goto "doc(")
-    (should-not (xref-backend-identifier-at-point 'dbt))))
+    (dolist (text '("doc('') as a, 'b'" "doc('') as a, ''"))
+      (dbt-test-goto text)
+      (should-not (xref-backend-identifier-at-point 'dbt)))))
 
 (ert-deftest dbt-mode-xref-finds-references ()
   "M-? lists the calls of a model, and its YAML entry; the calls of a macro, not its definition.

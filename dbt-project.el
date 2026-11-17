@@ -409,17 +409,21 @@ With TYPING, it matches a call being typed, up to the point where
 empty, group 2 the qualifier."
   (concat "\\_<" (symbol-name kind) "[ \t\n]*([ \t\n]*\\(?:"
           (mapconcat
-           (lambda (quote)
-             (concat quote
-                     (pcase qualifier
-                       ('required (concat "\\(?2:[^'\"\n]+\\)" quote "[ \t\n]*,[ \t\n]*" quote))
-                       ('optional (concat "\\(?:\\(?2:[^'\"\n]+\\)" quote "[ \t\n]*,[ \t\n]*" quote "\\)?")))
-                     (if typing "\\(?1:[A-Za-z0-9_]*\\)" (concat "\\(?1:[^'\"\n]+\\)" quote))
-                     (and (eq kind 'ref) (not typing)
-                          (concat "\\(?:[ \t\n]*,[ \t\n]*\\(?:v\\|version\\)[ \t\n]*=[ \t\n]*\\(?:" quote "\\)?"
-                                  "\\(?3:[^'\")\n \t,]+\\)\\)?"))))
-           ;; A single-quoted YAML scalar doubles the quotes of a call.
-           (if typing '("['\"]") '("['\"]" "''"))
+           (lambda (quoting)
+             (let ((quote (car quoting))
+                   (name (cdr quoting)))
+               (concat quote
+                       (pcase qualifier
+                         ('required (concat "\\(?2:" name "\\)" quote "[ \t\n]*,[ \t\n]*" quote))
+                         ('optional (concat "\\(?:\\(?2:" name "\\)" quote "[ \t\n]*,[ \t\n]*" quote "\\)?")))
+                       (if typing "\\(?1:[A-Za-z0-9_]*\\)" (concat "\\(?1:" name "\\)" quote))
+                       (and (eq kind 'ref) (not typing)
+                            (concat "\\(?:[ \t\n]*,[ \t\n]*\\(?:v\\|version\\)[ \t\n]*=[ \t\n]*\\(?:" quote "\\)?"
+                                    "\\(?3:[^'\")\n \t,]+\\)\\)?")))))
+           ;; Each quote and what it may quote.  A single-quoted YAML
+           ;; scalar doubles the quotes of a call, and no `)' is in the
+           ;; name it quotes so: doc('') ... '' names nothing.
+           (if typing '(("['\"]" . "[^'\"\n]+")) '(("['\"]" . "[^'\"\n]+") ("''" . "[^'\"\n)]+")))
            "\\|")
           "\\)"))
 
