@@ -66,6 +66,34 @@ For dbt-oss, which runs no dbt lsp, dbt-lsp-plus then runs alone."
   :type 'boolean
   :group 'dbt)
 
+(defcustom dbt-lsp-proxy-modes nil
+  "Who answers each LSP method, for dbt-lsp-plus: an alist of methods and modes.
+A method is its full LSP name, such as \"textDocument/definition\"; a
+mode is `ours', dbt-lsp-plus alone, `dbt', dbt lsp as it answers, or
+`merge', dbt-lsp-plus adding to dbt lsp.  The methods that take a mode
+are textDocument/documentSymbol, workspace/symbol,
+textDocument/prepareCallHierarchy, whose mode the calls that follow it
+take, textDocument/foldingRange, textDocument/documentHighlight,
+textDocument/selectionRange, textDocument/hover, textDocument/inlayHint,
+textDocument/definition, textDocument/references, textDocument/rename
+and textDocument/publishDiagnostics; dbt-lsp-plus refuses another, and
+says so.  The first entry of a method counts.  With `dbt-lsp-proxy' on,
+dbt-mode sends them to dbt-lsp-plus when it starts it, which reads them
+then: a change applies when the server next starts, as after
+\\[lsp-workspace-restart].  Each feature of dbt-mode follows what
+dbt-lsp-plus then announces."
+  :type '(alist :key-type (string :tag "LSP method")
+                :value-type (choice (const ours) (const dbt) (const merge)))
+  :group 'dbt)
+
+(defcustom dbt-lsp-proxy-default-mode nil
+  "The mode of dbt-lsp-plus for a method that `dbt-lsp-proxy-modes' leaves out.
+Nil keeps dbt-lsp-plus's own defaults, its behaviour without modes;
+else `ours', `dbt' or `merge', for the methods that take a mode.  It
+applies when the server next starts."
+  :type '(choice (const :tag "dbt-lsp-plus's own defaults" nil) (const ours) (const dbt) (const merge))
+  :group 'dbt)
+
 (defcustom dbt-lsp-enable-linter nil
   "Whether the server lints the SQL, with dbt's built-in linter.
 dbt lsp lints; dbt-lsp-plus alone does not."
@@ -81,7 +109,13 @@ such as dbt-oss, as the proxy decides by the same question.  A dbt
 Core 1.x, which refuses dbt lsp otherwise, or no dbt, gets none."
   (pcase (dbt-project-command-answer "lsp")
     ('yes t)
-    ('lacks (and dbt-lsp-proxy (executable-find "dbt-lsp-plus") t))))
+    ('lacks (dbt-lsp--proxy-p))))
+
+(defun dbt-lsp--proxy-p ()
+  "Return non-nil when dbt-mode runs dbt-lsp-plus.
+That is when `dbt-lsp-proxy' is on and dbt-lsp-plus is on the variable
+`exec-path'."
+  (and dbt-lsp-proxy (executable-find "dbt-lsp-plus") t))
 
 (defun dbt-lsp--command ()
   "Return the command line of the server, for the workspace being started.
@@ -97,6 +131,24 @@ it, as `dbt-lsp-plus -- COMMAND'."
                                          default-directory)))
           (and dbt-lsp-enable-linter (list "--lint-enabled" "true"))
           dbt-lsp-arguments))
+
+(defun dbt-lsp--initialization-options ()
+  "Return the initializationOptions of the server, dbt-lsp-plus's modes, or nil.
+They are `dbt-lsp-proxy-modes' and `dbt-lsp-proxy-default-mode', each
+present only when set, under dbtLspPlus, which dbt-lsp-plus reads and
+removes before dbt lsp sees them; nil when neither is set, or when
+dbt-mode runs no dbt-lsp-plus, so that its defaults hold.  JSON wants
+the methods as a table's keys, and the modes' names.  lsp-mode calls it
+at each start of the server, in the buffer that starts it."
+  (when-let* (((dbt-lsp--proxy-p))
+              (settings (append (and dbt-lsp-proxy-modes
+                                     (let ((modes (make-hash-table :test #'equal)))
+                                       ;; Last to first, so that the first entry of a method counts.
+                                       (dolist (entry (reverse dbt-lsp-proxy-modes) (list :modes modes))
+                                         (puthash (car entry) (symbol-name (cdr entry)) modes))))
+                                (and dbt-lsp-proxy-default-mode
+                                     (list :defaultMode (symbol-name dbt-lsp-proxy-default-mode))))))
+    (list :dbtLspPlus settings)))
 
 (defun dbt-lsp-workspace ()
   "Return the workspace of dbt lsp of the current buffer, or nil."
@@ -693,6 +745,7 @@ dbt lsp 2.0.9 offers this whether or not `dbt-lsp-enable-linter' is on."
   :priority 1
   :server-id 'dbt-lsp
   :library-folders-fn #'dbt-lsp--library-folders
+  :initialization-options #'dbt-lsp--initialization-options
   :initialized-fn #'dbt-lsp--hide-formatting
   ;; lsp-mode's own formatting and fixes on save would ask for what
   ;; `dbt-lsp--hide-formatting' hid, and log an error at each save.
