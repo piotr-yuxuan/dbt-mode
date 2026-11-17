@@ -91,12 +91,16 @@ killed."
 
 (ert-deftest dbt-lsp-alone-live-runs-the-proxy-alone ()
   "With dbt-oss and dbt-lsp-plus, dbt-mode starts the proxy, which runs alone and answers from its parse.
-C-c C-o shows its node; C-c C-g asks its call hierarchy, a level at a
-time; C-c C-q says that dbt-oss cannot format."
+It lists its own commands, none of dbt lsp's; C-c C-o shows its node;
+C-c C-g asks its call hierarchy, a level at a time; C-c C-q says that
+dbt-oss cannot format."
   (dbt-test-with-proxy-alone root
-    (should (equal (lsp-get (lsp-get (lsp--workspace-server-capabilities (dbt-lsp-workspace)) :executeCommandProvider)
-                            :commands)
-                   ["dbt-lsp-plus.nodeInfo"]))
+    (let ((commands (append (lsp-get (lsp-get (lsp--workspace-server-capabilities (dbt-lsp-workspace))
+                                              :executeCommandProvider)
+                                     :commands)
+                            nil)))
+      (should (member "dbt-lsp-plus.nodeInfo" commands))
+      (should-not (seq-filter (lambda (command) (string-prefix-p "dbt." command)) commands)))
     (dbt-test-alone-parsed)
     (dbt-test-goto "ref('stg_orders')" 6)
     (execute-kbd-macro (kbd "C-c C-o"))
@@ -202,6 +206,36 @@ textDocument/documentSymbol in dbt, no symbols."
           (dbt-test-goto "ref('stg_orders')" 6)
           (execute-kbd-macro (kbd "M-."))
           (should (equal (file-relative-name buffer-file-name root) "models/staging/stg_orders.sql")))))))
+
+(ert-deftest dbt-lsp-proxy-live-asks-its-own-commands ()
+  "In front of dbt lsp, dbt-lsp-plus lists its own compile and show, which dbt-mode asks and dbt lsp answers through it.
+C-c C-v shows the compiled SQL of a model; C-c C-p on a region, its rows.
+lsp-mode's own log of the messages tells what dbt-mode asked."
+  (dbt-test-with-proxy root yes
+    (should (equal (dbt-lsp-runs "dbt.compileFile") "dbt-lsp-plus.compile"))
+    (should (equal (dbt-lsp-runs "dbt.show") "dbt-lsp-plus.show"))
+    (let ((lsp-log-io t))
+      (execute-kbd-macro (kbd "C-c C-v"))
+      (with-current-buffer (dbt-test-wait (lambda () (get-file-buffer (expand-file-name "target/compiled/shop/models/marts/orders.sql"
+                                                                                         root)))
+                                          120)
+        (should-not (string-match-p "{{" (buffer-string))))
+      (write-region "select 1 as n\n" nil (expand-file-name "analyses/one.sql" root))
+      (switch-to-buffer (dbt-test-visit root "analyses/one.sql"))
+      (let ((transient-mark-mode t))
+        (push-mark (point-min) t t)
+        (goto-char (point-max))
+        (execute-kbd-macro (kbd "C-c C-p")))
+      (with-current-buffer (dbt-test-wait (lambda () (get-buffer "*dbt rows: one/query*")) 120)
+        (should (equal (mapcar (lambda (entry) (append (cadr entry) nil)) tabulated-list-entries) '(("1"))))))
+    (let ((log (mapconcat (lambda (buffer) (with-current-buffer buffer (buffer-string)))
+                          (seq-filter (lambda (buffer) (string-prefix-p "*lsp-log" (buffer-name buffer))) (buffer-list))
+                          "\n"))
+          (asked (lambda (command) (format "\"command\": *\"%s\"" (regexp-quote command)))))
+      (dolist (command '("dbt-lsp-plus.compile" "dbt-lsp-plus.show"))
+        (should (string-match-p (funcall asked command) log)))
+      (dolist (command '("dbt.compileFile" "dbt.show"))
+        (should-not (string-match-p (funcall asked command) log))))))
 
 (provide 'dbt-lsp-alone-live-test)
 ;;; dbt-lsp-alone-live-test.el ends here
