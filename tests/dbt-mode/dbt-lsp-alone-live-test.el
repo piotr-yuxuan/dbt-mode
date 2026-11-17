@@ -8,9 +8,10 @@
 ;; that lacks dbt lsp, such as dbt-oss, on a copy of the fixture, through
 ;; lsp-mode, as a user's commands do.  They need DBT_MODE_TEST_DBT to name
 ;; such a dbt, and DBT_MODE_TEST_PROXY the executable of dbt-lsp-plus,
-;; and skip otherwise.  Those of the modes run it in front of dbt lsp,
-;; with a dbt that runs it, the proprietary build, and skip otherwise.  The proxy answers from the files and from its own
-;; `dbt parse', run offline; dbt-mode asks dbt itself for the rest.
+;; and skip otherwise.  The proxy answers from the files and from its own
+;; `dbt parse', run offline; dbt-mode asks dbt itself for the rest.  The
+;; test of the modes runs it in front of dbt lsp, with a dbt that runs
+;; it, the proprietary build, and skips otherwise.
 
 ;;; Code:
 
@@ -181,8 +182,9 @@ alone too.  Then C-c C-p on a model that the build made asks dbt show."
 Without options, it leaves a SQL ref to dbt lsp, announces its symbols,
 which dbt lsp 2.0.9 lacks, and lists dbt lsp's commands; with
 textDocument/definition in ours and textDocument/documentSymbol in dbt,
-it answers the ref, which M-. then visits, and announces no symbols;
-with `dbt-lsp-proxy-alone', it runs alone, without dbt lsp's commands."
+it answers the ref, and announces no symbols; with `dbt-lsp-proxy-alone',
+it runs alone, without dbt lsp's commands, and answers the ref.  M-. on
+the ref then visits the model through dbt-lsp-plus."
   (pcase-dolist (`(,modes ,alone ,ref ,symbols ,list-nodes)
                  '((nil nil nil t t)
                    ((("textDocument/definition" . ours) ("textDocument/documentSymbol" . dbt)) nil t nil t)
@@ -193,7 +195,7 @@ with `dbt-lsp-proxy-alone', it runs alone, without dbt lsp's commands."
         (should (eq (and (dbt-lsp-proxy-answers-p :definition "ref") t) ref))
         (should (eq (and (dbt-lsp-symbols-p) t) symbols))
         (should (eq (and (dbt-lsp-command-p "dbt.listNodes") t) list-nodes))
-        (when (and ref (not alone))
+        (when ref
           (dbt-test-goto "ref('stg_orders')" 6)
           (execute-kbd-macro (kbd "M-."))
           (should (equal (file-relative-name buffer-file-name root) "models/staging/stg_orders.sql")))))))
