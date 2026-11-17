@@ -91,12 +91,16 @@ killed."
 
 (ert-deftest dbt-lsp-alone-live-runs-the-proxy-alone ()
   "With dbt-oss and dbt-lsp-plus, dbt-mode starts the proxy, which runs alone and answers from its parse.
-C-c C-o shows its node; C-c C-g asks its call hierarchy, a level at a
-time; C-c C-q says that dbt-oss cannot format."
+It lists its own commands, none of dbt lsp's; C-c C-o shows its node;
+C-c C-g asks its call hierarchy, a level at a time; C-c C-q says that
+dbt-oss cannot format."
   (dbt-test-with-proxy-alone root
-    (should (equal (lsp-get (lsp-get (lsp--workspace-server-capabilities (dbt-lsp-workspace)) :executeCommandProvider)
-                            :commands)
-                   ["dbt-lsp-plus.nodeInfo"]))
+    (let ((commands (append (lsp-get (lsp-get (lsp--workspace-server-capabilities (dbt-lsp-workspace))
+                                              :executeCommandProvider)
+                                     :commands)
+                            nil)))
+      (should (member "dbt-lsp-plus.nodeInfo" commands))
+      (should-not (seq-filter (lambda (command) (string-prefix-p "dbt." command)) commands)))
     (dbt-test-alone-parsed)
     (dbt-test-goto "ref('stg_orders')" 6)
     (execute-kbd-macro (kbd "C-c C-o"))
