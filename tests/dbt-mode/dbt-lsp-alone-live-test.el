@@ -8,7 +8,8 @@
 ;; that lacks dbt lsp, such as dbt-oss, on a copy of the fixture, through
 ;; lsp-mode, as a user's commands do.  They need DBT_MODE_TEST_DBT to name
 ;; such a dbt, and DBT_MODE_TEST_PROXY the executable of dbt-lsp-plus,
-;; and skip otherwise.  The proxy answers from the files and from its own
+;; and skip otherwise.  Those of the modes run it in front of dbt lsp,
+;; with a dbt that runs it, the proprietary build, and skip otherwise.  The proxy answers from the files and from its own
 ;; `dbt parse', run offline; dbt-mode asks dbt itself for the rest.
 
 ;;; Code:
@@ -27,21 +28,24 @@
                                  (and proxy (not (string-empty-p proxy)) (expand-file-name proxy)))
   "The executable of dbt-lsp-plus, or nil; an empty value is none.")
 
-(defmacro dbt-test-with-proxy-alone (root &rest body)
-  "Run BODY in models/marts/orders.sql of a fresh project ROOT, with dbt-lsp-plus alone.
-dbt-mode runs dbt-lsp-plus by that name, from `exec-path': a directory
-of its own holds a link to `dbt-test-alone-proxy'.  The server stops
-afterwards, and the buffers of rows, lineage and nodes are killed."
-  (declare (indent 1) (debug (symbolp body)))
+(defmacro dbt-test-with-proxy (root answer &rest body)
+  "Run BODY in models/marts/orders.sql of a fresh project ROOT, with dbt-lsp-plus.
+ANSWER, unquoted, is what the dbt of the tests must answer of `dbt lsp
+--help', as `dbt-project-command-answer' says: `lacks', and dbt-lsp-plus
+runs alone, or `yes', and it runs in front of dbt lsp; another answer
+skips.  dbt-mode runs dbt-lsp-plus by that name, from `exec-path': a
+directory of its own holds a link to `dbt-test-alone-proxy'.  The server
+stops afterwards, and the buffers of rows, lineage and nodes are
+killed."
+  (declare (indent 2) (debug (symbolp symbolp body)))
   `(progn
      (unless dbt-test-alone-dbt (ert-skip "no dbt 2 executable"))
      (unless dbt-test-alone-proxy (ert-skip "no dbt-lsp-plus"))
      ;; The reasons that the Makefile allows: dbt Core or a dbt that does
      ;; not answer lacks no dbt lsp as dbt-oss does.
-     (pcase (let ((dbt-executable dbt-test-alone-dbt)) (dbt-project-command-answer "lsp"))
-       ('lacks nil)
-       ('yes (ert-skip "this dbt runs dbt lsp"))
-       (_ (ert-skip "no dbt lsp in this dbt")))
+     (let ((answer (let ((dbt-executable dbt-test-alone-dbt)) (dbt-project-command-answer "lsp"))))
+       (unless (eq answer ',answer)
+         (ert-skip (if (eq answer 'yes) "this dbt runs dbt lsp" "no dbt lsp in this dbt"))))
      (let ((bin (make-temp-file "dbt-lsp-plus" t)))
        (make-symbolic-link dbt-test-alone-proxy (expand-file-name "dbt-lsp-plus" bin))
        (unwind-protect
@@ -69,6 +73,11 @@ afterwards, and the buffers of rows, lineage and nodes are killed."
                    (when (string-match-p "\\`\\*dbt \\(?:rows\\|lineage\\|node\\): " (buffer-name buffer))
                      (kill-buffer buffer))))))
          (delete-directory bin t)))))
+
+(defmacro dbt-test-with-proxy-alone (root &rest body)
+  "Run BODY as `dbt-test-with-proxy', with dbt-lsp-plus alone for a dbt that lacks dbt lsp."
+  (declare (indent 1) (debug (symbolp body)))
+  `(dbt-test-with-proxy ,root lacks ,@body))
 
 (defun dbt-test-alone-parsed ()
   "Wait until dbt-lsp-plus has parsed the project, as nodeInfo answers then."
@@ -166,6 +175,28 @@ alone too.  Then C-c C-p on a model that the build made asks dbt show."
     (execute-kbd-macro (kbd "C-c C-p"))
     (with-current-buffer (dbt-test-wait (lambda () (get-buffer "*dbt rows: stg_orders*")) 120)
       (should (dbt-test-wait (lambda () tabulated-list-entries) 120)))))
+
+(ert-deftest dbt-lsp-proxy-live-takes-the-modes-dbt-mode-sends ()
+  "In front of dbt lsp, dbt-lsp-plus answers as the modes and the backend that dbt-mode sends it say.
+Without options, it leaves a SQL ref to dbt lsp, announces its symbols,
+which dbt lsp 2.0.9 lacks, and lists dbt lsp's commands; with
+textDocument/definition in ours and textDocument/documentSymbol in dbt,
+it answers the ref, which M-. then visits, and announces no symbols;
+with `dbt-lsp-proxy-alone', it runs alone, without dbt lsp's commands."
+  (pcase-dolist (`(,modes ,alone ,ref ,symbols ,list-nodes)
+                 '((nil nil nil t t)
+                   ((("textDocument/definition" . ours) ("textDocument/documentSymbol" . dbt)) nil t nil t)
+                   (nil t t t nil)))
+    (let ((dbt-lsp-proxy-modes modes)
+          (dbt-lsp-proxy-alone alone))
+      (dbt-test-with-proxy root yes
+        (should (eq (and (dbt-lsp-proxy-answers-p :definition "ref") t) ref))
+        (should (eq (and (dbt-lsp-symbols-p) t) symbols))
+        (should (eq (and (dbt-lsp-command-p "dbt.listNodes") t) list-nodes))
+        (when (and ref (not alone))
+          (dbt-test-goto "ref('stg_orders')" 6)
+          (execute-kbd-macro (kbd "M-."))
+          (should (equal (file-relative-name buffer-file-name root) "models/staging/stg_orders.sql")))))))
 
 (provide 'dbt-lsp-alone-live-test)
 ;;; dbt-lsp-alone-live-test.el ends here
