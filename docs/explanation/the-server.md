@@ -100,8 +100,8 @@ then announces. Alone, since its plan 020, dbt-lsp-plus does not
 announce a method set to `dbt`, and names it in a warning: dbt-mode then
 does that part itself, as without a server, so that
 `textDocument/documentSymbol` in `dbt` gives the breadcrumbs to
-dbt-mode's own. Built on its plan 019 alone, dbt-lsp-plus announces
-such a method and answers it with nothing.
+dbt-mode's own. Before its plan 020, dbt-lsp-plus running alone
+announces such a method and answers it with nothing.
 
 ## What dbt-mode relies on
 
