@@ -152,15 +152,15 @@ removes before dbt lsp sees them; nil when neither is set, or when
 dbt-mode runs no dbt-lsp-plus, so that its defaults hold.  JSON wants
 the methods as a table's keys, and the modes' names.  lsp-mode calls it
 at each start of the server, in the buffer that starts it."
-  (when-let* (((dbt-lsp--proxy-p))
-              (settings (append (and dbt-lsp-proxy-modes
-                                     (let ((modes (make-hash-table :test #'equal)))
-                                       ;; Last to first, so that the first entry of a method counts.
-                                       (dolist (entry (reverse dbt-lsp-proxy-modes) (list :modes modes))
-                                         (puthash (car entry) (symbol-name (cdr entry)) modes))))
-                                (and dbt-lsp-proxy-default-mode
-                                     (list :defaultMode (symbol-name dbt-lsp-proxy-default-mode))))))
-    (list :dbtLspPlus settings)))
+  (let ((modes (make-hash-table :test #'equal)))
+    ;; Last to first, so that the first entry of a method counts.
+    (dolist (entry (reverse dbt-lsp-proxy-modes))
+      (puthash (car entry) (symbol-name (cdr entry)) modes))
+    (when-let* (((dbt-lsp--proxy-p))
+                (settings (append (and dbt-lsp-proxy-modes (list :modes modes))
+                                  (and dbt-lsp-proxy-default-mode
+                                       (list :defaultMode (symbol-name dbt-lsp-proxy-default-mode))))))
+      (list :dbtLspPlus settings))))
 
 (defun dbt-lsp-workspace ()
   "Return the workspace of dbt lsp of the current buffer, or nil."
