@@ -311,6 +311,27 @@ logs what dbt-mode sent."
                              (dbt-lsp-test-initialization-options))
                      '("ours" "merge"))))))
 
+(ert-deftest dbt-lsp-runs-dbt-lsp-plus-alone-when-asked ()
+  "With `dbt-lsp-proxy-alone', dbt-lsp-plus runs alone, though the dbt runs dbt lsp: dbt lsp's commands are not the server's.
+dbt-mode starts it with --backend never before `--', and dbt lsp's
+arguments after it, for the proxy's own dbt.  With `dbt-lsp-proxy' off,
+or with no dbt-lsp-plus to run, the option does nothing."
+  (let ((dbt-lsp-proxy-alone t)
+        (dbt-lsp-arguments '("--profiles-dir" "/profiles")))
+    (let ((dbt-lsp-proxy t)
+          (exec-path (cons (file-name-directory dbt-lsp-test-dbt) exec-path)))
+      (dbt-lsp-test-with-server root nil
+        (should-not (dbt-lsp-command-p "dbt.listNodes"))
+        (let ((argv (append (plist-get (car (dbt-lsp-test-received)) :argv) nil)))
+          (should-not (member "--backend" argv))
+          (should (equal (last argv 2) '("--profiles-dir" "/profiles"))))))
+    (dolist (case `((nil ,(cons (file-name-directory dbt-lsp-test-dbt) exec-path)) (t ,(list exec-directory))))
+      (let ((dbt-lsp-proxy (nth 0 case))
+            (exec-path (nth 1 case)))
+        (dbt-lsp-test-with-server root nil
+          (should (dbt-lsp-command-p "dbt.listNodes"))
+          (should-not (member "--backend" (append (plist-get (car (dbt-lsp-test-received)) :argv) nil))))))))
+
 (ert-deftest dbt-lsp-starts-nothing-with-a-dbt-without-a-server ()
   "With a dbt that runs no dbt lsp, the hook starts nothing, which lsp-mode would warn about, and M-x dbt-lsp says why.
 That is dbt-oss without dbt-lsp-plus, or with `dbt-lsp-proxy' on but no

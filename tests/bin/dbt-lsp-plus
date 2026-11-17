@@ -1,13 +1,27 @@
 #!/bin/sh
 # SPDX-License-Identifier: EUPL-1.2 OR GPL-3.0-or-later
 #
-# A stand-in for dbt-lsp-plus, run as `dbt-lsp-plus -- DBT lsp ...'.  As
-# the proxy does, it asks `DBT lsp --help': when DBT runs dbt lsp, it runs
-# `DBT lsp ...', the scripted dbt lsp of the fake dbt; when DBT refuses
-# it as dbt 2 refuses a command it lacks, exit 2 and "unrecognized
-# subcommand 'lsp'", it runs the scripted server alone, as the proxy runs
-# alone; otherwise it runs `DBT lsp ...' all the same, as the proxy does.
+# A stand-in for dbt-lsp-plus, run as `dbt-lsp-plus [--backend auto|never]
+# -- DBT lsp ...'.  As the proxy does, it asks `DBT lsp --help': when DBT
+# runs dbt lsp, it runs `DBT lsp ...', the scripted dbt lsp of the fake
+# dbt; when DBT refuses it as dbt 2 refuses a command it lacks, exit 2
+# and "unrecognized subcommand 'lsp'", it runs the scripted server alone,
+# as the proxy runs alone; otherwise it runs `DBT lsp ...' all the same,
+# as the proxy does.  With `--backend never', it runs the scripted server
+# alone whatever DBT runs.  Another option before `--' is a usage error,
+# as with the proxy.  It passes `initialize' on as it came, where the
+# proxy removes its own initializationOptions.
+backend=auto
+while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+  case "$1" in
+    --backend) backend="$2"; shift 2 ;;
+    *) echo "dbt-lsp-plus: unknown option $1" >&2; exit 2 ;;
+  esac
+done
 [ "$1" = "--" ] && shift
+if [ "$backend" = never ]; then
+  FAKE_ALONE=1 exec python3 -I "$(dirname "$0")/fake_dbt_lsp.py" "$@"
+fi
 help=$(NO_COLOR=1 "$1" lsp --help 2>&1 >/dev/null)
 if [ $? -eq 2 ] && printf '%s' "$help" | grep -q "unrecognized subcommand 'lsp'"; then
   FAKE_ALONE=1 exec python3 -I "$(dirname "$0")/fake_dbt_lsp.py" "$@"

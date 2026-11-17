@@ -94,6 +94,16 @@ applies when the server next starts."
   :type '(choice (const :tag "dbt-lsp-plus's own defaults" nil) (const ours) (const dbt) (const merge))
   :group 'dbt)
 
+(defcustom dbt-lsp-proxy-alone nil
+  "Whether dbt-lsp-plus runs alone, even for a dbt that runs dbt lsp.
+With `dbt-lsp-proxy' on, dbt-mode starts dbt-lsp-plus with \"--backend
+never\"; with it off, this does nothing.  Alone, dbt-lsp-plus answers
+from the project's files and from its own `dbt parse', as for dbt-oss,
+and what needs dbt lsp's commands, such as the compiled SQL beside a
+model, asks dbt itself.  It applies when the server next starts."
+  :type 'boolean
+  :group 'dbt)
+
 (defcustom dbt-lsp-enable-linter nil
   "Whether the server lints the SQL, with dbt's built-in linter.
 dbt lsp lints; dbt-lsp-plus alone does not."
@@ -121,8 +131,10 @@ That is when `dbt-lsp-proxy' is on and dbt-lsp-plus is on the variable
   "Return the command line of the server, for the workspace being started.
 lsp-mode calls it with `default-directory' at the root of the workspace,
 in the buffer that starts it.  With `dbt-lsp-proxy', dbt-lsp-plus runs
-it, as `dbt-lsp-plus -- COMMAND'."
-  (append (and dbt-lsp-proxy (executable-find "dbt-lsp-plus") (list "dbt-lsp-plus" "--"))
+it, as `dbt-lsp-plus -- COMMAND', and with `dbt-lsp-proxy-alone' runs
+alone, as `dbt-lsp-plus --backend never -- COMMAND', for its own dbt."
+  (append (and (dbt-lsp--proxy-p)
+               (append '("dbt-lsp-plus") (and dbt-lsp-proxy-alone '("--backend" "never")) '("--")))
           ;; dbt-lsp-plus runs the server as given, from PATH, not
           ;; `exec-path'.
           (list (dbt-project-executable) "lsp" "--project-dir"
