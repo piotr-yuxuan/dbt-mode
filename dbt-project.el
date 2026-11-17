@@ -305,13 +305,14 @@ TEXT is the contents of a dbt properties file.  Each is a plist (:line
 LINE :column COLUMN :kind KIND :written WRITTEN), LINE from 1, WRITTEN
 the name as written, without quotes, and COLUMN where it starts.  A
 generic test, of KIND `test', is an item of a list of `data_tests' or
-`tests': a scalar, or the key of a mapping, but `name', or else the
-`test_name' of the item; WRITTEN may give its package before a dot.  A
-unit test's model, of KIND `ref', is the `model' of an item of the
-top-level `unit_tests', a model of the file's package.  As TEXT is read
-line by line, an item whose first key is neither `name' nor `test_name'
-and that has a `test_name' names two tests, where dbt reads the second;
-a flow sequence, such as [unique, not_null], names none."
+`tests' below the top level: a scalar, or the key of a mapping, but
+`name', or else the `test_name' of the item; WRITTEN may give its
+package before a dot.  A unit test's model, of KIND `ref', is the
+`model' of an item of the top-level `unit_tests', a model of the file's
+package.  A name is neither empty nor a flow collection.  As TEXT is
+read line by line, an item whose first key is neither `name' nor
+`test_name' and that has a `test_name' names two tests, where dbt reads
+the second; a flow sequence, such as [unique, not_null], names none."
   (let (targets)
     (dolist (line (dbt-project-yaml-scan text) (nreverse targets))
       (let ((path (plist-get line :path))
@@ -319,12 +320,15 @@ a flow sequence, such as [unique, not_null], names none."
             (value (plist-get line :value))
             (value-column (plist-get line :value-column)))
         (when-let* ((found
-                     (cond ((and (equal key "model") (equal path '("unit_tests")))
+                     ;; PATH lists the keys that hold the line, innermost first.
+                     (cond ((equal (cons key path) '("model" "unit_tests"))
                             (list 'ref value-column value))
-                           ((not (member (car path) '("data_tests" "tests"))) nil)
+                           ((not (string-match-p "\\`\\(?:data_\\)?tests/" (string-join path "/"))) nil)
                            ((equal key "test_name") (list 'test value-column value))
                            ((and (plist-get line :item) (not (equal key "name")))
-                            (if key (list 'test (plist-get line :column) key) (list 'test value-column value))))))
+                            (if key (list 'test (plist-get line :column) key) (list 'test value-column value)))))
+                    ;; `concat' makes an empty value empty text.
+                    ((string-match-p "\\`[^[{]" (concat (nth 2 found)))))
           (push (list :line (plist-get line :line) :column (nth 1 found) :kind (car found) :written (nth 2 found))
                 targets))))))
 

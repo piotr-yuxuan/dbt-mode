@@ -48,10 +48,13 @@ may hold dots, as a generic test of a package does."
 
 (ert-deftest dbt-project-yaml-targets-read-generic-tests-and-unit-test-models ()
   "The generic tests of a properties file, and the models of its unit tests, each where its text starts.
-A test is an item of a list of data_tests or tests: a scalar, or the
-key of a mapping that is not `name', or else its `test_name'.  A unit
-test's model is the `model' of an item of the top-level unit_tests.
-Neither a flow sequence, nor a `model' elsewhere, nor a tag holds one."
+A test is an item of a list of data_tests or tests below the top level:
+a scalar, or the key of a mapping that is not `name', or else its
+`test_name'.  A unit test's model is the `model' of an item of the
+top-level unit_tests; its name may hold a dot.  Neither a flow sequence,
+a flow item, an empty item or model, a `model' elsewhere, a tag, nor a
+top-level list of singular tests holds one.  Read line by line, an item
+whose first key is neither `name' nor `test_name' names a test too."
   (should (equal (dbt-project-yaml-targets
                   (concat "models:\n  - name: orders\n    columns:\n      - name: id\n        data_tests:\n"
                           "          - unique\n          - 'shop_utils.is_even'\n"
@@ -65,7 +68,15 @@ Neither a flow sequence, nor a `model' elsewhere, nor a tag holds one."
                    (:line 7 :column 13 :kind test :written "shop_utils.is_even")
                    (:line 8 :column 12 :kind test :written "relationships")
                    (:line 12 :column 23 :kind test :written "is_even")
-                   (:line 22 :column 12 :kind ref :written "orders")))))
+                   (:line 22 :column 12 :kind ref :written "orders"))))
+  (should (equal (dbt-project-yaml-targets
+                  (concat "models:\n  - name: orders\n    data_tests:\n      - \n      - {unique: {x: 1}}\n"
+                          "      - [a]\n      - config: {severity: warn}\n        test_name: is_even\n"
+                          "data_tests:\n  - unique\n  - description: x\n"
+                          "unit_tests:\n  - name: u\n    model:\n  - name: v\n    model: a.b\n"))
+                 '((:line 7 :column 8 :kind test :written "config")
+                   (:line 8 :column 19 :kind test :written "is_even")
+                   (:line 16 :column 11 :kind ref :written "a.b")))))
 
 (ert-deftest dbt-project-yaml-entries-keep-sections-and-tables ()
   "Entries are the items of a section and the tables of a source, with lines."
