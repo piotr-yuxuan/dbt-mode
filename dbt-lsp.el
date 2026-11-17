@@ -407,16 +407,15 @@ argument, is then called."
   "Alist from a command of dbt lsp to dbt-lsp-plus's own, which answers it alike.")
 
 (defun dbt-lsp-runs (command)
-  "Return the command that the server runs for dbt lsp's COMMAND, or nil.
+  "Return the command to ask the server for dbt lsp's COMMAND.
 COMMAND is dbt.compileFile, dbt.show or dbt.listNodes.  Where the server
-lists it, dbt lsp runs, through dbt-lsp-plus or not: the command is
-dbt-lsp-plus's own, dbt-lsp-plus.compile, .show or .nodes, when the
-server lists it too, which dbt-lsp-plus passes on to dbt lsp and
-answers in dbt lsp's shapes; else COMMAND.  Where it does not, nil:
+lists it, dbt lsp runs, through dbt-lsp-plus or not, and dbt-lsp-plus's
+own, dbt-lsp-plus.compile, .show or .nodes, when the server lists it
+too, which dbt-lsp-plus passes on to dbt lsp and answers in dbt lsp's
+shapes.  Otherwise COMMAND: where the server does not list it,
 dbt-lsp-plus alone would run dbt's CLI, which dbt-mode runs itself."
-  (when (dbt-lsp-command-p command)
-    (let ((own (alist-get command dbt-lsp--proxy-commands nil nil #'equal)))
-      (if (dbt-lsp-command-p own) own command))))
+  (let ((own (alist-get command dbt-lsp--proxy-commands nil nil #'equal)))
+    (if (and (dbt-lsp-command-p command) (dbt-lsp-command-p own)) own command)))
 
 (defun dbt-lsp--execute (command arguments schema callback &optional failed)
   "Ask the server to run COMMAND with ARGUMENTS, a list, and call CALLBACK.
@@ -458,7 +457,7 @@ is read-only.  The server compiles the file on disk, hence the save."
   (when (buffer-modified-p)
     (save-buffer))
   (dbt-lsp--execute
-   (or (dbt-lsp-runs "dbt.compileFile") "dbt.compileFile") (list (lsp--buffer-uri)) '(object (:file_uri stringp))
+   (dbt-lsp-runs "dbt.compileFile") (list (lsp--buffer-uri)) '(object (:file_uri stringp))
    (lambda (result)
      ;; The file changes at each compilation: no question, as it is read again.
      (with-current-buffer (find-file-noselect (lsp--uri-to-path (lsp-get result :file_uri)) t)
@@ -483,7 +482,7 @@ their grid; by default, the same query from the model's file."
   (interactive)
   (unless sql (save-buffer))
   (let* ((file buffer-file-name)
-         (command (or (dbt-lsp-runs "dbt.show") "dbt.show"))
+         (command (dbt-lsp-runs "dbt.show"))
          (title (or title (if sql "query" (file-name-base file))))
          (limit (or limit dbt-preview-limit))
          (rerun (or rerun (lambda (limit)
@@ -541,7 +540,7 @@ SELECTOR is dbt's selector of a model, seed or snapshot, such as
 orders or orders.v2."
   (let ((root (dbt-project-root)))
     (dbt-lsp--execute
-     (or (dbt-lsp-runs "dbt.listNodes") "dbt.listNodes") (list (format "+%s+" selector))
+     (dbt-lsp-runs "dbt.listNodes") (list (format "+%s+" selector))
      '(object (:nodes (array (object (:unique_id stringp) (:name stringp) (:resource_type stringp)
                                      (:package_name stringp) (:original_file_path stringp)
                                      (:depends_on (or null (object (:nodes (or null (array stringp))))))))))

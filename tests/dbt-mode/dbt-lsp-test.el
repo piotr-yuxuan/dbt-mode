@@ -451,7 +451,8 @@ dbt lsp when it runs; dbt lsp's own commands stay listed beside them."
       (kill-buffer))
     (should-not (dbt-lsp-test-dbt-lsp-commands))
     (dolist (command '("show" "compile" "nodes"))
-      (should (member (concat "workspace/executeCommand dbt-lsp-plus." command) (dbt-lsp-test-methods))))))
+      (should (member (concat "workspace/executeCommand dbt-lsp-plus." command) (dbt-lsp-test-methods))))
+    (should (equal (dbt-lsp-runs "dbt.compileFile") "dbt-lsp-plus.compile"))))
 
 (ert-deftest dbt-lsp-alone-asks-dbt-lsp-plus-none-of-dbt-s-commands ()
   "With dbt-lsp-plus alone, listing its compile and nodes, dbt-mode asks neither, and runs dbt itself as without a server.
@@ -473,6 +474,8 @@ what dbt compile wrote, C-c C-p and a CTE's rows run dbt show."
         (dbt-test-wait (lambda () (get-buffer "*dbt rows: orders/customers*"))))
       (should-not (seq-filter (lambda (method) (string-prefix-p "workspace/executeCommand dbt" method))
                               (dbt-lsp-test-methods)))
+      (should (equal (mapcar #'dbt-lsp-runs '("dbt.compileFile" "dbt.show" "dbt.listNodes"))
+                     '("dbt.compileFile" "dbt.show" "dbt.listNodes")))
       (dolist (name '("*dbt rows: orders*" "*dbt rows: orders/customers*"))
         (kill-buffer name)))))
 
