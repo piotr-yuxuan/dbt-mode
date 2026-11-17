@@ -369,17 +369,26 @@ QUALIFIER is `required' when the call gives a package or a source before
 the name, `optional' when it may, and nil when it does not.  Without
 TYPING, the regexp matches a complete call: group 1 the name, group 2
 the qualifier, and for a `ref', group 3 the version that its argument v
-or version gives.  With TYPING, it matches a call being typed, up to the
-point where `looking-back' tries it: group 1 the part of the name typed,
-possibly empty, group 2 the qualifier."
-  (concat "\\_<" (symbol-name kind) "[ \t\n]*([ \t\n]*['\"]"
-          (pcase qualifier
-            ('required "\\(?2:[^'\"\n]+\\)['\"][ \t\n]*,[ \t\n]*['\"]")
-            ('optional "\\(?:\\(?2:[^'\"\n]+\\)['\"][ \t\n]*,[ \t\n]*['\"]\\)?"))
-          (if typing "\\(?1:[A-Za-z0-9_]*\\)" "\\(?1:[^'\"\n]+\\)['\"]")
-          (and (eq kind 'ref) (not typing)
-               (concat "\\(?:[ \t\n]*,[ \t\n]*\\(?:v\\|version\\)[ \t\n]*=[ \t\n]*['\"]?"
-                       "\\(?3:[^'\")\n \t,]+\\)\\)?"))))
+or version gives; its arguments are quoted as dbt's Jinja quotes them, or
+with doubled single quotes, as a single-quoted YAML scalar writes them.
+With TYPING, it matches a call being typed, up to the point where
+`looking-back' tries it: group 1 the part of the name typed, possibly
+empty, group 2 the qualifier."
+  (concat "\\_<" (symbol-name kind) "[ \t\n]*([ \t\n]*\\(?:"
+          (mapconcat
+           (lambda (quote)
+             (concat quote
+                     (pcase qualifier
+                       ('required (concat "\\(?2:[^'\"\n]+\\)" quote "[ \t\n]*,[ \t\n]*" quote))
+                       ('optional (concat "\\(?:\\(?2:[^'\"\n]+\\)" quote "[ \t\n]*,[ \t\n]*" quote "\\)?")))
+                     (if typing "\\(?1:[A-Za-z0-9_]*\\)" (concat "\\(?1:[^'\"\n]+\\)" quote))
+                     (and (eq kind 'ref) (not typing)
+                          (concat "\\(?:[ \t\n]*,[ \t\n]*\\(?:v\\|version\\)[ \t\n]*=[ \t\n]*\\(?:" quote "\\)?"
+                                  "\\(?3:[^'\")\n \t,]+\\)\\)?"))))
+           ;; A single-quoted YAML scalar doubles the quotes of a call.
+           (if typing '("['\"]") '("['\"]" "''"))
+           "\\|")
+          "\\)"))
 
 (defconst dbt-project-call-regexps
   `((ref . ,(dbt-project-call-regexp 'ref 'optional))
