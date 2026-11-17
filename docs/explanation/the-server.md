@@ -84,6 +84,23 @@ only the profiles directory, profile, target, vars and packages' path,
 while it parses. dbt Core 1.x, which refuses `dbt lsp` otherwise than
 dbt 2 does, gets no server.
 
+With the proprietary build too, `dbt-lsp-proxy-alone` has dbt-lsp-plus
+run alone, as with `dbt-oss`. `dbt-lsp-proxy-modes` chooses, for each
+method that dbt-lsp-plus answers, who answers it: `ours`, dbt-lsp-plus
+alone; `dbt`, `dbt lsp` as it answers; `merge`, dbt-lsp-plus adding to
+`dbt lsp`, its behaviour without modes; and `dbt-lsp-proxy-default-mode`
+the mode of the methods that the alist leaves out. For example,
+`'(("textDocument/definition" . ours))` has dbt-lsp-plus answer `M-.`
+on a SQL `ref` in front of `dbt lsp`, and
+`'(("textDocument/documentSymbol" . dbt))` gives the breadcrumbs back to
+dbt-mode's own, as `dbt lsp` 2.0.9 has no symbols. dbt-mode sends them
+when it starts the server, which reads them then: a change applies
+from `M-x lsp-workspace-restart`. Each feature follows what dbt-lsp-plus
+then announces. Alone, dbt-lsp-plus still announces a method set to
+`dbt`, and answers it with nothing, so that with
+`textDocument/documentSymbol` in `dbt` the breadcrumbs are empty: its
+plan 020 stops announcing such a method.
+
 ## What dbt-mode relies on
 
 The protocol of `dbt lsp` is not documented. What dbt-lsp.el relies on was
