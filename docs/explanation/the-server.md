@@ -19,7 +19,11 @@ is installed ([Install](../how-to/install.md#with-dbt-lsp-plus)), and otherwise 
   `dbt-lsp-rename-model` then lists. A version of a model is not renamed;
 - the compiled SQL, the rows of a model, a region or a CTE, and the lineage
   as the server computes it. The server compiles and previews the file on
-  disk, so these commands save the buffer first.
+  disk, so these commands save the buffer first. Through dbt-lsp-plus,
+  dbt-mode asks its own commands for them where it lists them
+  (`dbt-lsp-plus.compile`, `.show`, `.nodes`, since its plan 022), which
+  it passes on to `dbt lsp`; alone, dbt-mode runs dbt itself for them, as
+  without a server.
 
 Column-level features (column lineage, column definitions and renames)
 need a dbt account: without one, the server says nothing about columns.
