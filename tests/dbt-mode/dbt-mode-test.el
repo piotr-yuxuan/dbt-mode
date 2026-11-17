@@ -723,6 +723,7 @@ is read too.  Point may be anywhere on the line of a test or a model."
                         "dbt_packages/shop_utils/macros/is_even.sql")
                        ("dbt_packages/shop_utils/models/_utils.yml" "- root_only" 2 "macros/root_only.sql")
                        ("models/marts/_marts.yml" "model: orders\n    given" 7 "models/marts/orders.sql")
+                       ("models/marts/_marts.yml" "model: a.b" 9 "models/marts/a.b.sql")
                        ("dbt_packages/shop_utils/models/_utils.yml" "model: stg_orders" 9
                         "dbt_packages/shop_utils/models/stg_orders.sql")
                        ("models/marts/_marts.yml" "order_status" 0 "models/docs.md")

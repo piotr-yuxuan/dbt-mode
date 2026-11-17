@@ -403,7 +403,7 @@ the `name' of an entry stands for what the entry describes.  Else, in
 `dbt-properties-mode', it is the generic test or the unit test's model
 that the line names, as `dbt-project-yaml-targets' reads them: a test
 from where its name starts, after its package and dot, a model of the
-file's package."
+file's package, whose name may hold a dot, as dbt 2 allows."
   (or (dbt-mode-call-at-point)
       (when-let* ((entity (dbt-mode-entity-at-point '(properties source table exposure snapshot))))
         (dbt-mode-entity-target entity (dbt-project-name (dbt-project-root))))
@@ -419,7 +419,10 @@ file's package."
                                                         (dbt-project-yaml-targets (buffer-string))))))))))
         (let* ((written (plist-get found :written))
                (kind (plist-get found :kind))
-               (package (progn (string-match "\\`\\(?:\\([^.]+\\)\\.\\)?" written) (match-string 1 written)))
+               ;; A test may give its package before a dot; a model's
+               ;; name may hold one.
+               (package (progn (string-match (if (eq kind 'ref) "\\`" "\\`\\(?:\\([^.]+\\)\\.\\)?") written)
+                               (match-string 1 written)))
                ;; Where the name starts in WRITTEN, before other matches.
                (start (match-end 0)))
           (list :kind kind

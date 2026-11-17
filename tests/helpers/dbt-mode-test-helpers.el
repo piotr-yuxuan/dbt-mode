@@ -162,8 +162,9 @@ The root and shop_utils define the test is_even, and so does a third
 package other_pkg; the root alone defines root_only.  The root's
 _marts.yml and shop_utils's _utils.yml name them in each form that dbt
 reads, an item, the one key of an item, a `test_name', and name the
-models of unit tests; the root's quotes a doc and a versioned ref in
-single-quoted scalars."
+models of unit tests, one of them a.b, as dbt 2 allows a dot in a model's
+name; the root's quotes a doc and a versioned ref in single-quoted
+scalars."
   (dolist (directory '("dbt_packages/shop_utils/models" "dbt_packages/other_pkg/macros"))
     (make-directory (expand-file-name directory root) t))
   (pcase-dolist (`(,file . ,text)
@@ -177,6 +178,7 @@ single-quoted scalars."
                    ("dbt_packages/shop_utils/models/stg_orders.sql" . "select 1 as order_id\n")
                    ("models/marts/dim_v1.sql" . "select 1\n")
                    ("models/marts/dim_v2.sql" . "select 1\n")
+                   ("models/marts/a.b.sql" . "select 1\n")
                    ("dbt_packages/shop_utils/models/_utils.yml"
                     . ,(concat "version: 2\n\nmodels:\n  - name: stg_orders\n    columns:\n"
                                "      - name: order_id\n        data_tests:\n          - is_even\n"
@@ -208,6 +210,8 @@ single-quoted scalars."
                                "    tags:\n      - is_even\n\n"
                                "data_tests:\n  - name: assert_positive_amount\n    description: Positive.\n\n"
                                "unit_tests:\n  - name: orders_unit\n    model: orders\n"
+                               "    given: []\n    expect:\n      rows: []\n"
+                               "  - name: dotted_unit\n    model: a.b\n"
                                "    given: []\n    expect:\n      rows: []\n"))))
     (write-region text nil (expand-file-name file root))))
 
