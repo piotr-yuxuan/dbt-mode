@@ -156,5 +156,60 @@ indentation, FILE empty when the node has none."
         (forward-line 1))
       (nreverse rows))))
 
+(defun dbt-test-write-generic-tests (root)
+  "Write into ROOT the generic tests and unit tests that plan 016 probed.
+The root and shop_utils define the test is_even, and so does a third
+package other_pkg; the root alone defines root_only.  The root's
+_marts.yml and shop_utils's _utils.yml name them in each form that dbt
+reads, an item, the one key of an item, a `test_name', and name the
+models of unit tests; the root's quotes a doc and a versioned ref in
+single-quoted scalars."
+  (dolist (directory '("dbt_packages/shop_utils/models" "dbt_packages/other_pkg/macros"))
+    (make-directory (expand-file-name directory root) t))
+  (pcase-dolist (`(,file . ,text)
+                 `(("macros/is_even_root.sql" . "{% test is_even(model, column_name) %}\nselect 1\n{% endtest %}\n")
+                   ("macros/root_only.sql" . "{% test root_only(model, column_name) %}\nselect 1\n{% endtest %}\n")
+                   ("dbt_packages/shop_utils/macros/is_even.sql"
+                    . "{% test is_even(model, column_name) %}\nselect 1\n{% endtest %}\n")
+                   ("dbt_packages/other_pkg/dbt_project.yml" . "name: 'other_pkg'\nmacro-paths: [\"macros\"]\n")
+                   ("dbt_packages/other_pkg/macros/is_even.sql"
+                    . "{% test is_even(model, column_name) %}\nselect 1\n{% endtest %}\n")
+                   ("dbt_packages/shop_utils/models/stg_orders.sql" . "select 1 as order_id\n")
+                   ("models/marts/dim_v1.sql" . "select 1\n")
+                   ("models/marts/dim_v2.sql" . "select 1\n")
+                   ("dbt_packages/shop_utils/models/_utils.yml"
+                    . ,(concat "version: 2\n\nmodels:\n  - name: stg_orders\n    columns:\n"
+                               "      - name: order_id\n        data_tests:\n          - is_even\n"
+                               "      - name: c2\n        data_tests:\n          - name: pkg_named_even\n"
+                               "            test_name: is_even\n"
+                               "      - name: c3\n        data_tests:\n          - is_even:\n"
+                               "              config:\n                severity: warn\n"
+                               "      - name: c5\n        data_tests:\n          - root_only\n\n"
+                               "unit_tests:\n  - name: pkg_unit\n    model: stg_orders\n"
+                               "    given: []\n    expect:\n      rows: []\n"
+                               "  - name: pkg_unit_root_model\n    model: customers\n"
+                               "    given: []\n    expect:\n      rows: []\n"))
+                   ("models/marts/_marts.yml"
+                    . ,(concat "version: 2\n\nmodels:\n  - name: dim\n    latest_version: 2\n"
+                               "    versions:\n      - v: 1\n      - v: 2\n"
+                               "  - name: orders\n    description: '{{ doc(''order_status'') }}'\n"
+                               "    config:\n      model: orders\n"
+                               "    columns:\n      - name: order_id\n        data_tests:\n          - is_even\n"
+                               "      - name: c2\n        data_tests:\n          - shop_utils.is_even\n"
+                               "      - name: c3\n        data_tests:\n          - name: root_named_even\n"
+                               "            test_name: shop_utils.is_even\n"
+                               "      - name: c4\n        data_tests:\n          - shop_utils.is_even:\n"
+                               "              config:\n                severity: warn\n"
+                               "      - name: c6\n        data_tests: [unique, not_null]\n"
+                               "      - name: c7\n        data_tests:\n          - relationships:\n"
+                               "              arguments:\n"
+                               "                to: '{{ ref(''dim'', v=''1'') }}'\n"
+                               "                field: id\n"
+                               "    tags:\n      - is_even\n\n"
+                               "data_tests:\n  - name: assert_positive_amount\n    description: Positive.\n\n"
+                               "unit_tests:\n  - name: orders_unit\n    model: orders\n"
+                               "    given: []\n    expect:\n      rows: []\n"))))
+    (write-region text nil (expand-file-name file root))))
+
 (provide 'dbt-mode-test-helpers)
 ;;; dbt-mode-test-helpers.el ends here

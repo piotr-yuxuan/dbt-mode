@@ -299,6 +299,35 @@ in any order, give the other properties."
             (plist-put entry :line (plist-get line :line))))))
     (seq-filter (lambda (entry) (plist-get entry :name)) (nreverse entries))))
 
+(defun dbt-project-yaml-targets (text)
+  "Return the generic tests and the models of unit tests that TEXT names.
+TEXT is the contents of a dbt properties file.  Each is a plist (:line
+LINE :column COLUMN :kind KIND :written WRITTEN), LINE from 1, WRITTEN
+the name as written, without quotes, and COLUMN where it starts.  A
+generic test, of KIND `test', is an item of a list of `data_tests' or
+`tests': a scalar, or the key of a mapping, but `name', or else the
+`test_name' of the item; WRITTEN may give its package before a dot.  A
+unit test's model, of KIND `ref', is the `model' of an item of the
+top-level `unit_tests', a model of the file's package.  As TEXT is read
+line by line, an item whose first key is neither `name' nor `test_name'
+and that has a `test_name' names two tests, where dbt reads the second;
+a flow sequence, such as [unique, not_null], names none."
+  (let (targets)
+    (dolist (line (dbt-project-yaml-scan text) (nreverse targets))
+      (let ((path (plist-get line :path))
+            (key (plist-get line :key))
+            (value (plist-get line :value))
+            (value-column (plist-get line :value-column)))
+        (when-let* ((found
+                     (cond ((and (equal key "model") (equal path '("unit_tests")))
+                            (list 'ref value-column value))
+                           ((not (member (car path) '("data_tests" "tests"))) nil)
+                           ((equal key "test_name") (list 'test value-column value))
+                           ((and (plist-get line :item) (not (equal key "name")))
+                            (if key (list 'test (plist-get line :column) key) (list 'test value-column value))))))
+          (push (list :line (plist-get line :line) :column (nth 1 found) :kind (car found) :written (nth 2 found))
+                targets))))))
+
 (defconst dbt-project-config-keys
   '(("name" :name nil) ("profile" :profile nil) ("target-path" :target-path "target")
     ("packages-install-path" :packages-install-path "dbt_packages")
@@ -805,14 +834,17 @@ namesake have versions of their own."
 (defun dbt-project-resolve (root target &optional caller)
   "Return the entities of ROOT that define TARGET, best first.
 TARGET is a plist (:kind KIND :qualifier QUALIFIER :name NAME :version
-VERSION).  KIND is `ref', `source', `doc', `macro' or `analysis', which
-no call names.  QUALIFIER is the package of a `ref', a `doc', a macro
-or an analysis, or the source of a table, and nil for a source itself.
+VERSION).  KIND is `ref', `source', `doc', `macro', `analysis', which
+no call names, or `test', a generic test that YAML names.  QUALIFIER is
+the package of a `ref', a `doc', a macro, an analysis or a test, or the
+source of a table, and nil for a source itself.
 VERSION is that of a `ref', nil for the latest.  CALLER is the package
 of the calling file, which a `ref' or a `source' looks in as
 `dbt-project-lookup-rank' says; a `doc' looks in the project first,
 whatever the flag that it reads, then in the packages by the order of
-their names, as dbt 2.0.11 does whatever packages.yml lists first."
+their names, as dbt 2.0.11 does whatever packages.yml lists first.  A
+test with no package is CALLER's, else the project's, as dbt 2 runs it:
+never another package's."
   (let ((qualifier (plist-get target :qualifier))
         (name (plist-get target :name)))
     (pcase (plist-get target :kind)
@@ -830,7 +862,9 @@ their names, as dbt 2.0.11 does whatever packages.yml lists first."
                            #'string<
                            (dbt-project-entities root '(doc) name qualifier))))
       ('analysis (dbt-project-entities root '(analysis) name qualifier))
-      ('macro (dbt-project-entities root '(macro test) name qualifier)))))
+      ('macro (dbt-project-entities root '(macro test) name qualifier))
+      ('test (seq-some (lambda (package) (dbt-project-entities root '(test) name package))
+                       (if qualifier (list qualifier) (delq nil (list caller (dbt-project-name root)))))))))
 
 ;;;; The lineage that needs no server
 

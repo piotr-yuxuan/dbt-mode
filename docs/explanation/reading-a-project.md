@@ -19,6 +19,15 @@ Without any dbt executable, dbt-mode reads the project's files:
     its `latest_version` or else its highest;
   - a `doc` in the project, else in the packages by the order of their
     names, whatever package calls it;
+  - in a properties file, a generic test's name (`- unique`,
+    `- shop_utils.is_even`, the one key of `- is_even: {...}`, a
+    `test_name:`) to the test that dbt runs: its package's when it
+    names one, else the file's package's, else the project's, never
+    another package's; a unit test's `model:` to the model of the
+    file's package only; and a call written in a single-quoted scalar,
+    which doubles its quotes, `'{{ doc(''order_status'') }}'`, as any
+    other call; dbt's own tests, such as `unique`, find nothing, nor
+    does a list written in one line, `[unique, not_null]`;
 
   where the project and a package define the same name, `M-.` goes
   straight to the project's definition when dbt takes that one; when

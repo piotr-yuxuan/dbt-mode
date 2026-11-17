@@ -46,6 +46,27 @@ may hold dots, as a generic test of a package does."
   (should (equal (dbt-project-yaml-line "      - {identifier: tbl_contacts, name: 'contacts'}")
                  '(:column 8 :key "name" :item t :value "contacts" :raw "'contacts'" :value-column 42))))
 
+(ert-deftest dbt-project-yaml-targets-read-generic-tests-and-unit-test-models ()
+  "The generic tests of a properties file, and the models of its unit tests, each where its text starts.
+A test is an item of a list of data_tests or tests: a scalar, or the
+key of a mapping that is not `name', or else its `test_name'.  A unit
+test's model is the `model' of an item of the top-level unit_tests.
+Neither a flow sequence, nor a `model' elsewhere, nor a tag holds one."
+  (should (equal (dbt-project-yaml-targets
+                  (concat "models:\n  - name: orders\n    columns:\n      - name: id\n        data_tests:\n"
+                          "          - unique\n          - 'shop_utils.is_even'\n"
+                          "          - relationships:\n              arguments:\n                to: ref('x')\n"
+                          "          - name: named\n            test_name: is_even\n"
+                          "        tests: [not_null]\n"
+                          "    config:\n      model: orders\n    tags:\n      - is_even\n"
+                          "data_tests:\n  - name: assert_positive\n"
+                          "unit_tests:\n  - name: u\n    model: \"orders\"\n"))
+                 '((:line 6 :column 12 :kind test :written "unique")
+                   (:line 7 :column 13 :kind test :written "shop_utils.is_even")
+                   (:line 8 :column 12 :kind test :written "relationships")
+                   (:line 12 :column 23 :kind test :written "is_even")
+                   (:line 22 :column 12 :kind ref :written "orders")))))
+
 (ert-deftest dbt-project-yaml-entries-keep-sections-and-tables ()
   "Entries are the items of a section and the tables of a source, with lines."
   (should (equal (dbt-project-yaml-entries

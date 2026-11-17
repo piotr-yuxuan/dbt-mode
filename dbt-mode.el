@@ -390,14 +390,44 @@ last saved."
                        (eql (plist-get entity :line) line)))
                 (dbt-project-entities root kinds)))))
 
+(defvar-local dbt-mode--yaml-targets nil
+  "The tick of the buffer's text and the targets it names, or nil.
+The targets are those of `dbt-project-yaml-targets', read once for each
+text of the buffer.")
+
 (defun dbt-mode-target-at-point ()
   "Return what point is on, as a target plist, or nil.
 It is the call of `dbt-mode-call-at-point', or else what the entity of
 the line stands for, as `dbt-mode-entity-target' tells: in a YAML file,
-the `name' of an entry stands for what the entry describes."
+the `name' of an entry stands for what the entry describes.  Else, in
+`dbt-properties-mode', it is the generic test or the unit test's model
+that the line names, as `dbt-project-yaml-targets' reads them: a test
+from where its name starts, after its package and dot, a model of the
+file's package."
   (or (dbt-mode-call-at-point)
       (when-let* ((entity (dbt-mode-entity-at-point '(properties source table exposure snapshot))))
-        (dbt-mode-entity-target entity (dbt-project-name (dbt-project-root))))))
+        (dbt-mode-entity-target entity (dbt-project-name (dbt-project-root))))
+      (when-let* (((bound-and-true-p dbt-properties-mode))
+                  (line (line-number-at-pos nil t))
+                  (found (seq-find (lambda (target) (eql (plist-get target :line) line))
+                                   (cdr (if (eql (car dbt-mode--yaml-targets) (buffer-chars-modified-tick))
+                                            dbt-mode--yaml-targets
+                                          (setq dbt-mode--yaml-targets
+                                                (cons (buffer-chars-modified-tick)
+                                                      (save-restriction
+                                                        (widen)
+                                                        (dbt-project-yaml-targets (buffer-string))))))))))
+        (let* ((written (plist-get found :written))
+               (kind (plist-get found :kind))
+               (package (progn (string-match "\\`\\(?:\\([^.]+\\)\\.\\)?" written) (match-string 1 written)))
+               ;; Where the name starts in WRITTEN, before other matches.
+               (start (match-end 0)))
+          (list :kind kind
+                :qualifier (if (eq kind 'ref) (dbt-mode-caller (dbt-project-root)) package)
+                :name (substring written start)
+                :position (save-excursion
+                            (forward-line 0)
+                            (+ (point) (plist-get found :column) start)))))))
 
 ;;;; Cross-references
 
@@ -414,7 +444,7 @@ names a version of a model."
   "Return the target plist of IDENTIFIER, as `dbt-mode-identifier' writes it.
 IDENTIFIER may be typed at the prompt of xref: refuse one that is not
 KIND:NAME."
-  (if (string-match "\\`\\(ref\\|source\\|doc\\|macro\\|analysis\\):\\(?:\\([^/]+\\)/\\)?\\([^@]+\\)\\(?:@\\(.+\\)\\)?\\'"
+  (if (string-match "\\`\\(ref\\|source\\|doc\\|macro\\|analysis\\|test\\):\\(?:\\([^/]+\\)/\\)?\\([^@]+\\)\\(?:@\\(.+\\)\\)?\\'"
                     identifier)
       (list :kind (intern (match-string 1 identifier))
             :qualifier (match-string 2 identifier)
