@@ -36,12 +36,12 @@ then reads the saved file, so a YAML buffer with unsaved changes stays
 dbt-mode's, as do an identifier typed at the prompt and `C-c C-f`, which
 lists every definition. The proxy reads versions, Python models and
 snapshots defined in YAML from the files, before any `dbt parse`, since
-its plan 018: `ref('m')` leads to the latest version, `ref('m', v=1)` to
-version 1, and an entry's `name` or a unit test's `model:` to each
-version. Built before its plan 018, it finds a versioned `ref`, and the
-`ref` or entry of a Python model, of a snapshot defined in YAML or of a
-model whose versions live in files of their own, only after its first
-`dbt parse`. A dbt-lsp-plus whose flag is at version 1, built before its
+its plan 018: where dbt-mode asks it, `ref('m')` leads to the latest
+version, `ref('m', v=1)` to version 1, and an entry's `name` or a unit
+test's `model:` to each version. A dbt-lsp-plus built before its plan
+018 finds a versioned `ref`, and the `ref` or entry of a Python model,
+of a snapshot defined in YAML or of a model whose versions live in files
+of their own, only after its first `dbt parse`. A dbt-lsp-plus whose flag is at version 1, built before its
 plan 017, is asked nothing.
 
 With dbt-lsp-plus, the results of the last run, whoever ran it, are
