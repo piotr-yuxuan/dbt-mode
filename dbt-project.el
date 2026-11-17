@@ -202,21 +202,26 @@ integration_tests of a package, is a project of its own."
 The plist has :column, the column of the key or the value, which follows
 the \"- \" of a list item, :key, nil for an item that is a scalar,
 :item, non-nil when the line starts a list item, :value, unquoted and
-nil when empty, and :raw, the value as written, empty when there is
-none.  A comment after the value is dropped.  Of an item
-written as a flow mapping, such as \"- {name: x}\", the key is its `name'.
-A blank line or a comment gives nil."
+nil when empty, :raw, the value as written, empty when there is none,
+and :value-column, the column where the value starts, after its opening
+quote.  A comment after the value is dropped.  Of an item written as a
+flow mapping, such as \"- {name: x}\", the key is its `name'.  A key may
+hold dots, as the generic test of a package does.  A blank line or a
+comment gives nil."
+  ;; Group 5, empty, follows the value's opening quote, if any.
   (when (seq-find (lambda (regexp) (string-match regexp line))
-                  '("\\`\\(?1: *\\(?4:- +\\)\\){\\(?:[^}]*,\\)? *\\(?2:name\\): *\\(?3:[^,}]*?\\) *[,}]"
-                    "\\`\\(?1: *\\(?4:- +\\)?\\)\\(?2:[A-Za-z_][A-Za-z0-9_-]*\\): *\\(?3:.*?\\) *\\(?:#.*\\)?\\'"
-                    "\\`\\(?1: *\\(?4:- +\\)\\)\\(?3:.*?\\) *\\(?:#.*\\)?\\'"))
-    (let ((raw (match-string 3 line)))
+                  '("\\`\\(?1: *\\(?4:- +\\)\\){\\(?:[^}]*,\\)? *\\(?2:name\\): *\\(?3:['\"]?\\(?5:\\)[^,}]*?\\) *[,}]"
+                    "\\`\\(?1: *\\(?4:- +\\)?\\)\\(?2:[A-Za-z_][A-Za-z0-9_.-]*\\): *\\(?3:['\"]?\\(?5:\\).*?\\) *\\(?:#.*\\)?\\'"
+                    "\\`\\(?1: *\\(?4:- +\\)\\)\\(?3:['\"]?\\(?5:\\).*?\\) *\\(?:#.*\\)?\\'"))
+    (let ((raw (match-string 3 line))
+          (value-column (match-beginning 5)))
       (list :column (match-end 1)
             :key (match-string 2 line)
             :item (and (match-beginning 4) t)
             ;; Unquoting matches again: read the rest first.
             :value (dbt-project-yaml-unquote raw)
-            :raw raw))))
+            :raw raw
+            :value-column value-column))))
 
 (defun dbt-project-yaml-scan (text)
   "Return the keys and list items of TEXT, a YAML document, in order.

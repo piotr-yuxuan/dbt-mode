@@ -23,22 +23,28 @@
     (should (equal (car (read-from-string (buffer-string))) '(50 (dbt-preview-limit custom-variable))))))
 
 (ert-deftest dbt-project-yaml-line-reads-keys ()
-  "A key's column follows the dash of a list item; quotes and comments go from its value, but for its raw value."
+  "A key's column follows the dash of a list item; quotes and comments go from its value, but for its raw value.
+The value's column is where it starts, after its opening quote.  A key
+may hold dots, as a generic test of a package does."
   (should (equal (dbt-project-yaml-line "  - name: \"events\"  # a comment")
-                 '(:column 4 :key "name" :item t :value "events" :raw "\"events\"")))
-  (should (equal (dbt-project-yaml-line "version: 2") '(:column 0 :key "version" :item nil :value "2" :raw "2")))
-  (should (equal (dbt-project-yaml-line "    tables:") '(:column 4 :key "tables" :item nil :value nil :raw "")))
+                 '(:column 4 :key "name" :item t :value "events" :raw "\"events\"" :value-column 11)))
+  (should (equal (dbt-project-yaml-line "version: 2")
+                 '(:column 0 :key "version" :item nil :value "2" :raw "2" :value-column 9)))
+  (should (equal (dbt-project-yaml-line "    tables:")
+                 '(:column 4 :key "tables" :item nil :value nil :raw "" :value-column 11)))
   (should (equal (dbt-project-yaml-line "- models  # sql models")
-                 '(:column 2 :key nil :item t :value "models" :raw "models")))
+                 '(:column 2 :key nil :item t :value "models" :raw "models" :value-column 2)))
+  (should (equal (dbt-project-yaml-line "          - shop_utils.is_even:")
+                 '(:column 12 :key "shop_utils.is_even" :item t :value nil :raw "" :value-column 31)))
   (should-not (dbt-project-yaml-line "# models:"))
   (should-not (dbt-project-yaml-line "   ")))
 
 (ert-deftest dbt-project-yaml-line-reads-the-name-of-a-flow-mapping ()
   "An item written as a flow mapping gives its name, wherever it stands."
   (should (equal (dbt-project-yaml-line "      - {name: accounts}")
-                 '(:column 8 :key "name" :item t :value "accounts" :raw "accounts")))
+                 '(:column 8 :key "name" :item t :value "accounts" :raw "accounts" :value-column 15)))
   (should (equal (dbt-project-yaml-line "      - {identifier: tbl_contacts, name: 'contacts'}")
-                 '(:column 8 :key "name" :item t :value "contacts" :raw "'contacts'"))))
+                 '(:column 8 :key "name" :item t :value "contacts" :raw "'contacts'" :value-column 42))))
 
 (ert-deftest dbt-project-yaml-entries-keep-sections-and-tables ()
   "Entries are the items of a section and the tables of a source, with lines."
