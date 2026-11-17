@@ -184,11 +184,14 @@ which dbt lsp 2.0.9 lacks, and lists dbt lsp's commands; with
 textDocument/definition in ours and textDocument/documentSymbol in dbt,
 it answers the ref, and announces no symbols; with `dbt-lsp-proxy-alone',
 it runs alone, without dbt lsp's commands, and answers the ref.  M-. on
-the ref then visits the model through dbt-lsp-plus."
+the ref then visits the model through dbt-lsp-plus.  Alone, a method in
+dbt is not announced, since dbt-lsp-plus's plan 020: with
+textDocument/documentSymbol in dbt, no symbols."
   (pcase-dolist (`(,modes ,alone ,ref ,symbols ,list-nodes)
                  '((nil nil nil t t)
                    ((("textDocument/definition" . ours) ("textDocument/documentSymbol" . dbt)) nil t nil t)
-                   (nil t t t nil)))
+                   (nil t t t nil)
+                   ((("textDocument/documentSymbol" . dbt)) t t nil nil)))
     (let ((dbt-lsp-proxy-modes modes)
           (dbt-lsp-proxy-alone alone))
       (dbt-test-with-proxy root yes

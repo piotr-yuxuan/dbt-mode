@@ -96,10 +96,12 @@ on a SQL `ref` in front of `dbt lsp`, and
 dbt-mode's own, as `dbt lsp` 2.0.9 has no symbols. dbt-mode sends them
 when it starts the server, which reads them then: a change applies
 from `M-x lsp-workspace-restart`. Each feature follows what dbt-lsp-plus
-then announces. Alone, dbt-lsp-plus still announces a method set to
-`dbt`, and answers it with nothing, so that with
-`textDocument/documentSymbol` in `dbt` the breadcrumbs are empty: its
-plan 020 stops announcing such a method.
+then announces. Alone, since its plan 020, dbt-lsp-plus does not
+announce a method set to `dbt`, and names it in a warning: dbt-mode then
+does that part itself, as without a server, so that
+`textDocument/documentSymbol` in `dbt` gives the breadcrumbs to
+dbt-mode's own. Before its plan 020, dbt-lsp-plus running alone
+announces such a method and answers it with nothing.
 
 ## What dbt-mode relies on
 
