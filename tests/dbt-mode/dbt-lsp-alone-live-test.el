@@ -205,23 +205,33 @@ textDocument/documentSymbol in dbt, no symbols."
 
 (ert-deftest dbt-lsp-proxy-live-asks-its-own-commands ()
   "In front of dbt lsp, dbt-lsp-plus lists its own compile and show, which dbt-mode asks and dbt lsp answers through it.
-C-c C-v shows the compiled SQL of a model; C-c C-p on a region, its rows."
+C-c C-v shows the compiled SQL of a model; C-c C-p on a region, its rows.
+lsp-mode's own log of the messages tells what dbt-mode asked."
   (dbt-test-with-proxy root yes
     (should (equal (dbt-lsp-runs "dbt.compileFile") "dbt-lsp-plus.compile"))
     (should (equal (dbt-lsp-runs "dbt.show") "dbt-lsp-plus.show"))
-    (execute-kbd-macro (kbd "C-c C-v"))
-    (with-current-buffer (dbt-test-wait (lambda () (get-file-buffer (expand-file-name "target/compiled/shop/models/marts/orders.sql"
-                                                                                       root)))
-                                        120)
-      (should-not (string-match-p "{{" (buffer-string))))
-    (write-region "select 1 as n\n" nil (expand-file-name "analyses/one.sql" root))
-    (switch-to-buffer (dbt-test-visit root "analyses/one.sql"))
-    (let ((transient-mark-mode t))
-      (push-mark (point-min) t t)
-      (goto-char (point-max))
-      (execute-kbd-macro (kbd "C-c C-p")))
-    (with-current-buffer (dbt-test-wait (lambda () (get-buffer "*dbt rows: one/query*")) 120)
-      (should (equal (mapcar (lambda (entry) (append (cadr entry) nil)) tabulated-list-entries) '(("1")))))))
+    (let ((lsp-log-io t))
+      (execute-kbd-macro (kbd "C-c C-v"))
+      (with-current-buffer (dbt-test-wait (lambda () (get-file-buffer (expand-file-name "target/compiled/shop/models/marts/orders.sql"
+                                                                                         root)))
+                                          120)
+        (should-not (string-match-p "{{" (buffer-string))))
+      (write-region "select 1 as n\n" nil (expand-file-name "analyses/one.sql" root))
+      (switch-to-buffer (dbt-test-visit root "analyses/one.sql"))
+      (let ((transient-mark-mode t))
+        (push-mark (point-min) t t)
+        (goto-char (point-max))
+        (execute-kbd-macro (kbd "C-c C-p")))
+      (with-current-buffer (dbt-test-wait (lambda () (get-buffer "*dbt rows: one/query*")) 120)
+        (should (equal (mapcar (lambda (entry) (append (cadr entry) nil)) tabulated-list-entries) '(("1"))))))
+    (let ((log (mapconcat (lambda (buffer) (with-current-buffer buffer (buffer-string)))
+                          (seq-filter (lambda (buffer) (string-prefix-p "*lsp-log" (buffer-name buffer))) (buffer-list))
+                          "\n"))
+          (asked (lambda (command) (format "\"command\": *\"%s\"" (regexp-quote command)))))
+      (dolist (command '("dbt-lsp-plus.compile" "dbt-lsp-plus.show"))
+        (should (string-match-p (funcall asked command) log)))
+      (dolist (command '("dbt.compileFile" "dbt.show"))
+        (should-not (string-match-p (funcall asked command) log))))))
 
 (provide 'dbt-lsp-alone-live-test)
 ;;; dbt-lsp-alone-live-test.el ends here
