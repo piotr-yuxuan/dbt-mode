@@ -8,17 +8,23 @@
 # and "unrecognized subcommand 'lsp'", it runs the scripted server alone,
 # as the proxy runs alone; otherwise it runs `DBT lsp ...' all the same,
 # as the proxy does.  With `--backend never', it runs the scripted server
-# alone whatever DBT runs.  Another option before `--' is a usage error,
-# as with the proxy.  It passes `initialize' on as it came, where the
-# proxy removes its own initializationOptions.
+# alone whatever DBT runs.  `--' is optional before DBT, as with the
+# proxy; another option, or a backend other than auto and never, is a
+# usage error.  It passes `initialize' on as it came, where the proxy
+# removes its own initializationOptions.
 backend=auto
-while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+while [ $# -gt 0 ]; do
   case "$1" in
-    --backend) backend="$2"; shift 2 ;;
-    *) echo "dbt-lsp-plus: unknown option $1" >&2; exit 2 ;;
+    --) shift; break ;;
+    --backend)
+      case "$2" in
+        auto|never) backend="$2"; shift 2 ;;
+        *) echo "dbt-lsp-plus: --backend takes auto or never" >&2; exit 2 ;;
+      esac ;;
+    -*) echo "dbt-lsp-plus: unknown option $1" >&2; exit 2 ;;
+    *) break ;;
   esac
 done
-[ "$1" = "--" ] && shift
 if [ "$backend" = never ]; then
   FAKE_ALONE=1 exec python3 -I "$(dirname "$0")/fake_dbt_lsp.py" "$@"
 fi
