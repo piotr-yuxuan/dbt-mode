@@ -412,6 +412,95 @@ dbt compile first."
       (dolist (name '("*dbt rows: orders*" "*dbt rows: orders/customers*"))
         (kill-buffer name)))))
 
+(ert-deftest dbt-lsp-asks-dbt-lsp-plus-s-commands-before-dbt-lsp-s ()
+  "Where dbt-lsp-plus lists its own commands, the rows, a CTE's rows, the compiled SQL and the lineage ask them, not dbt lsp's.
+dbt-lsp-plus.show, .compile and .nodes answer in dbt lsp's shapes, from
+dbt lsp when it runs; dbt lsp's own commands stay listed beside them."
+  (dbt-lsp-test-with-server root
+      `(("$commands" . ["dbt-lsp-plus.compile" "dbt-lsp-plus.show" "dbt-lsp-plus.nodes"])
+        ("workspace/executeCommand dbt-lsp-plus.compile"
+         :file_uri ,(lsp--path-to-uri (expand-file-name "target/compiled/shop/models/marts/orders.sql" root))
+         :error nil)
+        ("workspace/executeCommand dbt-lsp-plus.show" :columns ["a"] :data [(:a "1")] :error nil)
+        ("workspace/executeCommand dbt-lsp-plus.nodes"
+         :nodes [(:unique_id "seed.shop.raw_orders" :name "raw_orders" :resource_type "seed"
+                             :package_name "shop" :original_file_path "seeds/raw_orders.csv"
+                             :depends_on (:nodes []))
+                 (:unique_id "model.shop.stg_orders" :name "stg_orders" :resource_type "model"
+                             :package_name "shop" :original_file_path "models/staging/stg_orders.sql"
+                             :depends_on (:nodes ["seed.shop.raw_orders"]))]
+         :error nil))
+    (make-directory (expand-file-name "target/compiled/shop/models/marts/" root) t)
+    (with-temp-file (expand-file-name "target/compiled/shop/models/marts/orders.sql" root)
+      (insert "with customers as (\n    select 1 as a\n)\nselect * from customers\n"))
+    (save-window-excursion
+      (switch-to-buffer (current-buffer))
+      (execute-kbd-macro (kbd "C-c C-p"))
+      (should (equal (dbt-lsp-test-rows "orders") '(("1"))))
+      (switch-to-buffer (dbt-test-visit root "models/marts/orders.sql"))
+      (dbt-test-goto "select * from {{ ref('stg_customers')")
+      (execute-kbd-macro (kbd "C-u C-c C-p"))
+      (should (equal (dbt-lsp-test-rows "orders/customers") '(("1"))))
+      (switch-to-buffer (dbt-test-visit root "models/marts/orders.sql"))
+      (execute-kbd-macro (kbd "C-c C-v"))
+      (dbt-test-wait (lambda () (get-file-buffer (expand-file-name "target/compiled/shop/models/marts/orders.sql" root))))
+      (switch-to-buffer (dbt-test-visit root "models/marts/orders.sql"))
+      (execute-kbd-macro (kbd "C-c C-g stg_orders RET")))
+    (with-current-buffer (dbt-test-wait (lambda () (get-buffer "*dbt lineage: stg_orders*")))
+      (should (member '("upstream" "1" "seed" "raw_orders" "seeds/raw_orders.csv") (dbt-test-lineage-rows)))
+      (kill-buffer))
+    (should-not (dbt-lsp-test-dbt-lsp-commands))
+    (dolist (command '("show" "compile" "nodes"))
+      (should (member (concat "workspace/executeCommand dbt-lsp-plus." command) (dbt-lsp-test-methods))))))
+
+(ert-deftest dbt-lsp-alone-asks-dbt-lsp-plus-none-of-dbt-s-commands ()
+  "With dbt-lsp-plus alone, listing its compile and nodes, dbt-mode asks neither, and runs dbt itself as without a server.
+Alone, they run dbt's CLI, which dbt-mode runs itself: C-c C-v reads
+what dbt compile wrote, C-c C-p and a CTE's rows run dbt show."
+  (let ((process-environment (cons "FAKE_DBT_SUCCEED=1" process-environment)))
+    (dbt-lsp-test-alone root
+        '(("$capabilities"
+           . (:executeCommandProvider
+              (:commands ["dbt-lsp-plus.nodeInfo" "dbt-lsp-plus.compile" "dbt-lsp-plus.nodes"]))))
+      (save-window-excursion
+        (switch-to-buffer (current-buffer))
+        (should (equal (cadr (should-error (execute-kbd-macro (kbd "C-c C-v")) :type 'user-error))
+                       "Not compiled yet: run dbt compile, or start dbt lsp"))
+        (execute-kbd-macro (kbd "C-c C-p"))
+        (dbt-test-wait (lambda () (get-buffer "*dbt rows: orders*")))
+        (dbt-test-goto "select * from {{ ref('stg_customers')")
+        (execute-kbd-macro (kbd "C-u C-c C-p"))
+        (dbt-test-wait (lambda () (get-buffer "*dbt rows: orders/customers*"))))
+      (should-not (seq-filter (lambda (method) (string-prefix-p "workspace/executeCommand dbt" method))
+                              (dbt-lsp-test-methods)))
+      (dolist (name '("*dbt rows: orders*" "*dbt rows: orders/customers*"))
+        (kill-buffer name)))))
+
+(ert-deftest dbt-lsp-asks-dbt-lsp-s-show-where-dbt-lsp-plus-lists-none ()
+  "Where dbt-lsp-plus lists its compile and nodes but not its show, C-c C-p asks dbt lsp's dbt.show."
+  (dbt-lsp-test-with-server root
+      '(("$commands" . ["dbt-lsp-plus.compile" "dbt-lsp-plus.nodes"])
+        ("workspace/executeCommand dbt.show" :columns ["a"] :data [(:a "1")] :error nil))
+    (save-window-excursion
+      (switch-to-buffer (current-buffer))
+      (execute-kbd-macro (kbd "C-c C-p")))
+    (should (equal (dbt-lsp-test-rows "orders") '(("1"))))
+    (should (member "workspace/executeCommand dbt.show" (dbt-lsp-test-methods)))))
+
+(ert-deftest dbt-lsp-says-a-failed-command-of-dbt-lsp-plus ()
+  "A failure of dbt-lsp-plus's command, its error set and the rest null, is said, and nothing shows."
+  (dbt-lsp-test-with-server root
+      '(("$commands" . ["dbt-lsp-plus.show"])
+        ("workspace/executeCommand dbt-lsp-plus.show" :columns nil :data nil :error "it broke"))
+    (save-window-excursion
+      (switch-to-buffer (current-buffer))
+      (execute-kbd-macro (kbd "C-c C-p")))
+    (dbt-test-wait (lambda () (with-current-buffer (messages-buffer)
+                                (save-excursion
+                                  (goto-char (point-max))
+                                  (search-backward "dbt lsp: dbt-lsp-plus.show failed: it broke" dbt-lsp-test-messages-start t)))))
+    (should-not (get-buffer "*dbt rows: orders*"))))
+
 (ert-deftest dbt-lsp-alone-lineage-falls-back-to-the-files ()
   "With dbt-lsp-plus alone, C-c C-g asks its call hierarchy; for a node it has no item of, the calls of the files.
 dbt-lsp-plus alone lists no dbt.listNodes, which dbt lsp alone answers."
