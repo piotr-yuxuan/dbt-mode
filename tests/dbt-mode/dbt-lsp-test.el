@@ -977,7 +977,8 @@ description.  M-? asks for the declaration too, unless
   "Press M-. on the generic tests and unit test models of ROOT, and check that each asked dbt-lsp-plus.
 ROOT has the YAML of `dbt-test-write-generic-tests'; point is at the
 start of each line, and each request at the start of the name, after
-its package and dot."
+its package and dot.  A doc in a single-quoted scalar, which dbt-lsp-plus
+answers at yaml too, is asked at its name."
   (dbt-test-write-generic-tests root)
   (dbt-project-forget root)
   (let (expected)
@@ -995,6 +996,11 @@ its package and dot."
         (forward-line 0)
         (should (equal (dbt-lsp-test-xref "M-.") '("dbt_packages/shop_utils/macros/is_even.sql")))
         (push (dbt-lsp-test-position root file text offset) expected)))
+    ;; A doc in a single-quoted scalar, point on the call.
+    (with-current-buffer (dbt-test-visit root "models/marts/_marts.yml")
+      (dbt-test-goto "doc(''order_status")
+      (dbt-lsp-test-xref "M-.")
+      (push (dbt-lsp-test-position root "models/marts/_marts.yml" "order_status") expected))
     (should (equal (dbt-lsp-test-requests "textDocument/definition") (nreverse expected)))))
 
 (ert-deftest dbt-lsp-leaves-generic-tests-and-unit-test-models-to-the-proxy ()
