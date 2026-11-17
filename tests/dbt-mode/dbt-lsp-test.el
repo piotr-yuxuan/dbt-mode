@@ -491,18 +491,25 @@ what dbt compile wrote, C-c C-p and a CTE's rows run dbt show."
     (should (member "workspace/executeCommand dbt.show" (dbt-lsp-test-methods)))))
 
 (ert-deftest dbt-lsp-says-a-failed-command-of-dbt-lsp-plus ()
-  "A failure of dbt-lsp-plus's command, its error set and the rest null, is said, and nothing shows."
-  (dbt-lsp-test-with-server root
-      '(("$commands" . ["dbt-lsp-plus.show"])
-        ("workspace/executeCommand dbt-lsp-plus.show" :columns nil :data nil :error "it broke"))
-    (save-window-excursion
-      (switch-to-buffer (current-buffer))
-      (execute-kbd-macro (kbd "C-c C-p")))
-    (dbt-test-wait (lambda () (with-current-buffer (messages-buffer)
-                                (save-excursion
-                                  (goto-char (point-max))
-                                  (search-backward "dbt lsp: dbt-lsp-plus.show failed: it broke" dbt-lsp-test-messages-start t)))))
-    (should-not (get-buffer "*dbt rows: orders*"))))
+  "A failure of a command of dbt-lsp-plus, its error set and the rest null, is said, naming it; nothing shows.
+The rows, the compiled SQL and the lineage stop there, as after a
+failure of dbt lsp's own."
+  (dolist (case '(("show" "C-c C-p" (:columns nil :data nil))
+                  ("compile" "C-c C-v" (:file_uri nil))
+                  ("nodes" "C-c C-g stg_orders RET" (:nodes []))))
+    (dbt-lsp-test-with-server root
+        `(("$commands" . [,(concat "dbt-lsp-plus." (nth 0 case))])
+          (,(concat "workspace/executeCommand dbt-lsp-plus." (nth 0 case)) ,@(nth 2 case) :error "it broke"))
+      (save-window-excursion
+        (switch-to-buffer (current-buffer))
+        (execute-kbd-macro (kbd (nth 1 case))))
+      (dbt-test-wait (lambda () (with-current-buffer (messages-buffer)
+                                  (save-excursion
+                                    (goto-char (point-max))
+                                    (search-backward (format "dbt lsp: dbt-lsp-plus.%s failed: it broke" (nth 0 case))
+                                                     dbt-lsp-test-messages-start t)))))
+      (should-not (get-buffer "*dbt rows: orders*"))
+      (should-not (get-buffer "*dbt lineage: stg_orders*")))))
 
 (ert-deftest dbt-lsp-alone-lineage-falls-back-to-the-files ()
   "With dbt-lsp-plus alone, C-c C-g asks its call hierarchy; for a node it has no item of, the calls of the files.
